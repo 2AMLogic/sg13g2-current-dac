@@ -286,19 +286,66 @@ Run the reference checks, with `spec/requirements.txt` installed, using
 
 At 100 MS/s repeat 4,096 codes k[n] = floor(512 + 511.5 sin(2π·1843n/4096)),
 saturating to 0…1023. This is a full-scale coherent sine at 44.995117 MHz.
-Keep the clock, switch transitions and loads active. Discard startup and at
-least two complete periods. Uniformly sample V_M−V_P at 32 samples per clock
-over the next complete period (131,072 samples). Limit transient timestep to
-T_clk/128 or smaller and interpolate onto that uniform time grid.
+At every §1 PVT/reference point keep the clock, switch transitions and both
+loads active. Discard startup and at least two complete periods. Record one
+whole period in periodic steady state (T = 40.96 µs), including both endpoints.
+Save V_M−V_P at the native, uncompressed transient solver points. Place
+breakpoints at input edges and limit the maximum timestep to T_clk/128.
+Use smaller steps wherever needed to resolve switching glitches, ringing
+and their settling tails at the loaded pins.
 
-Use a rectangular window, no averaging, and the one-sided amplitude FFT.
-Bin 1843 is the carrier. Search bins 1…2048 inclusive, excluding only 1843.
-Count every in-band spur including harmonics and their folded products.
-Report 20 log10(carrier amplitude / largest spur amplitude), the spur bin,
-frequency and worst PVT point. The 50 MHz bandwidth excludes the first DAC
-image above Nyquist. Halve the maximum timestep and double the sample rate
-at the limiting point to confirm the result within 0.2 dB and on the same
-side of 60 dBc. The stretch uses the same measurement at 70 dBc.
+Measure the continuous-time spectrum of that record with a rectangular
+window and no averaging. For bin b, with f_b = b/T and time measured from
+the start of the record, the complex coefficient of v = V_M−V_P is
+
+```text
+C_b = (1/T) ∫₀ᵀ v(t) exp(−2πi f_b t) dt
+```
+
+For example, join adjacent solver points by straight lines. For interval j
+let h_j be its duration, m_j its midpoint and Δv_j its ending voltage minus
+its starting voltage. Integration by parts gives the exact coefficient of
+this interpolant for every nonzero bin using sinc(x) = sin(πx)/(πx).
+
+```text
+C_b = [v(0) − v(T) + Σ_j Δv_j sinc(f_b h_j) exp(−2πi f_b m_j)] / (2πi b)
+```
+
+Use c = 1843 for the carrier. Search **every** bin b = 1…2048 inclusive
+(through 50 MHz), excluding only c. Report 20 log10(|C_c| / max |C_b|)
+over those spur bins, the largest spur's bin and frequency, and the worst
+PVT/reference point. This measures in-band distortion, including switching
+products at the pins. An unfiltered point-sampled FFT can alias out-of-band
+energy into these bins or cancel an in-band spur.
+
+At each point halve the maximum timestep (including local limits at edges),
+tighten solver tolerances and recompute the coefficients.
+For each computed coefficient Ĉ_b, record an upper bound e_b on |Ĉ_b − C_b|
+that includes residual startup, solver, interpolation and integration errors.
+For example, on a smooth interval with endpoint voltage errors ≤δ_j and
+|v″| ≤ M_j, linear interpolation contributes at most
+(δ_j h_j + M_j h_j³/12)/T to the coefficient error, including endpoint error.
+Sum the interval bounds over the record. A pass at L = 60 dBc (70 dBc for
+stretch) requires a positive lower bound on the carrier amplitude and
+
+```text
+|Ĉ_c| − e_c ≥ 10^(L/20) × max_{spur bins b} (|Ĉ_b| + e_b)
+```
+
+Refine any case whose numerical uncertainty could change its verdict. An
+unresolved result cannot qualify. At the limiting point also confirm SFDR
+changes by at most 0.2 dB on refinement.
+
+**Scorer regression.** Use the code sequence above with settled P current
+2 mA × k/1023 and complementary M current. On each code change, ramp both
+currents linearly for 100 ps, starting 466.5 ps after the clock for an
+increasing code or 446.5 ps for a decreasing code. Hold the new currents
+until the next ramp. With a 50 Ω / 1 pF load on each pin, the largest spur
+is bin 410 (10.0098 MHz). The scorer must reproduce **58.4059 dBc** within
+0.01 dB and fail the 60 dBc target. Clock-aligned point samples at 32 and
+64 samples per clock both give about 61.59 dBc on this same waveform.
+The [regression test](tests/test_sfdr.py) integrates the loaded voltage
+across both ramps and their 50 ps RC tails.
 
 ## 5. Power and area boundaries
 

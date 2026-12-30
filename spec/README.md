@@ -8,4 +8,6 @@ CI runs [the static-yield tests](tests/test_static_yield_examples.py) on every
 pull request. They check the zero-gradient planning score, the spread
 sensitivity and the scorer regressions in §3. They do not check the other
 gradient cases, the worked example or the binomial bounds.
+CI also runs the [SFDR regression](tests/test_sfdr.py) for the delayed
+switching ramps in §4.
 DR-0001 is proposed. Ratification is recorded against the reviewed PR head.
