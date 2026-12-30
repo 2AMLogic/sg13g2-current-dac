@@ -93,13 +93,22 @@ linearity is scored from the two loaded pin currents (§2).
   Carries and 0 ↔ 1023 move the four binary controls together. The low-bit
   changes add the cases where they move in opposite directions, such as
   1 ↔ 2 (codes 497 ↔ 498), or where some stay quiet.
-- **Coupled nets.** This minimum set does not cover every neighbor combination.
-  After extraction, identify the coupling between nets of the clock-to-gate
-  paths, including unary-to-unary and unary-to-binary pairs. Where a crossing
-  time depends on neighboring transitions, add the legal code changes that give
-  its earliest and latest crossings, or show that the simulated vectors bound
-  them. Record the method and vectors. A dependence left unbounded fails the
-  skew test.
+- **Unsimulated code changes.** The vectors above are a minimum set. The
+  100 ps limit applies to the skew of every legal code change. Covering each
+  gate's earliest and latest crossings separately does not show this, because
+  they can come from different changes. After extraction, identify the coupling
+  between nets of the clock-to-gate paths, including unary-to-unary and
+  unary-to-binary pairs. At each PVT point bound every gate's earliest and
+  latest crossing over all legal changes that move it, accounting for that
+  coupling and any other dependence on the old and new codes. Add vectors where
+  needed to establish these bounds. Then subtract the smallest earliest bound
+  from the largest latest bound over all gates.
+- **If that span exceeds 100 ps,** either simulate the remaining code changes
+  or divide all legal changes into classes. For each class, take the same span
+  over only the gates that can change in it, using crossing bounds valid within
+  that class. Changes not in a bounded class must be simulated. Record the
+  method, classes and vectors. The skew test fails if any legal change has
+  neither a simulated skew nor a bound of at most 100 ps.
 - Supply, timing, full-scale, impedance, power and SFDR limits are deterministic
   PVT tests (local mismatch disabled). The unit-spread and static-yield rows
   have their own Monte Carlo tests below. Physical dimensions are checked once
