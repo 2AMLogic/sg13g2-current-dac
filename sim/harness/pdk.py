@@ -32,6 +32,12 @@ EXTENSION POINT -- ``sim/pdk.json`` (block-authored, not part of this core):
                                                   // dir -- the file
                                                   // corners.py's ``.lib``
                                                   // sections are read from
+      "additional_model_libs": [],                // optional, one library per
+                                                  // remaining corner family
+      "osdi_modules": [],                         // optional pre_osdi module
+                                                  // paths relative to variant
+      "version_from_git_tag": false,              // true for an upstream Git
+                                                  // release checkout (vX.Y.Z)
       "design_include": "libs.tech/ngspice/design.ngspice", // optional --
                                                   // global switches/params
                                                   // included ahead of the
@@ -53,7 +59,9 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 HARNESS_DIR = Path(__file__).resolve().parent
@@ -116,6 +124,9 @@ class Pdk:
     source: str           # how it was found (for provenance)
     model_lib_rel: str    # relative path to the model .lib file, from config
     design_include_rel: str | None = None
+    additional_model_libs: tuple[str, ...] = ()
+    osdi_modules: tuple[str, ...] = ()
+    version_from_git_tag: bool = False
 
     @property
     def model_lib(self) -> Path:
@@ -127,9 +138,38 @@ class Pdk:
         """Global switches/params include, if the PDK config names one."""
         return (self.path / self.design_include_rel) if self.design_include_rel else None
 
-    @property
+    @cached_property
     def version(self) -> str:
-        """Best-effort install revision, if the PDK records one in SOURCES."""
+        """Install revision from SOURCES or an exact release tag on an upstream checkout."""
+        if self.version_from_git_tag:
+            root = self.path.resolve().parent
+            if not (root / ".git").exists():
+                return "unknown"
+            try:
+                tag = subprocess.run(
+                    [
+                        "git",
+                        "-C",
+                        str(root),
+                        "describe",
+                        "--tags",
+                        "--exact-match",
+                        "--match",
+                        "v[0-9]*",
+                        "--dirty",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            except FileNotFoundError:
+                return "unknown"
+            return (
+                tag.stdout.strip().removeprefix("v")
+                if tag.returncode == 0
+                else "unknown"
+            )
+
         sources = self.path / "SOURCES"
         if sources.is_file():
             text = sources.read_text().strip()
@@ -198,6 +238,19 @@ def find_pdk(sim_dir: Path | None = None) -> Pdk:
             f"{sim_dir / CONFIG_FILENAME}: missing 'default_variant' (or set $PDK)."
         )
 
+    def located(path: Path, variant_name: str, source: str) -> Pdk:
+        return Pdk(
+            name=name,
+            path=path,
+            variant=variant_name,
+            source=source,
+            model_lib_rel=model_lib_rel,
+            design_include_rel=design_include_rel,
+            additional_model_libs=tuple(config.get("additional_model_libs", ())),
+            osdi_modules=tuple(config.get("osdi_modules", ())),
+            version_from_git_tag=config.get("version_from_git_tag", False),
+        )
+
     env_var = f"{name.upper()}_PDK_PATH"
     direct = os.environ.get(env_var)
     if direct:
@@ -207,10 +260,7 @@ def find_pdk(sim_dir: Path | None = None) -> Pdk:
                 f"${env_var}={direct} does not look like a {name} variant directory "
                 f"(expected {path / model_lib_rel}).\n\n" + INSTALL_HINT
             )
-        return Pdk(
-            name=name, path=path, variant=path.name, source=env_var,
-            model_lib_rel=model_lib_rel, design_include_rel=design_include_rel,
-        )
+        return located(path, path.name, env_var)
 
     tried: list[str] = []
 
@@ -219,20 +269,14 @@ def find_pdk(sim_dir: Path | None = None) -> Pdk:
         path = _expand(pdk_root) / variant
         tried.append(str(path))
         if _is_valid_variant_dir(path, model_lib_rel):
-            return Pdk(
-                name=name, path=path, variant=variant, source="PDK_ROOT",
-                model_lib_rel=model_lib_rel, design_include_rel=design_include_rel,
-            )
+            return located(path, variant, "PDK_ROOT")
 
     roots = list(config.get("search_roots") or ()) + list(BUILTIN_SEARCH_ROOTS)
     for root in roots:
         path = _expand(root) / variant
         tried.append(str(path))
         if _is_valid_variant_dir(path, model_lib_rel):
-            return Pdk(
-                name=name, path=path, variant=variant, source=f"search_root:{root}",
-                model_lib_rel=model_lib_rel, design_include_rel=design_include_rel,
-            )
+            return located(path, variant, f"search_root:{root}")
 
     raise PdkNotFound(
         "Looked for %s variant %r in:\n  %s\n\n%s"

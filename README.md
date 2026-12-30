@@ -31,10 +31,10 @@ Design stage: spec
      — describing what this repo has produced and recorded evidence for, never
      what it is aiming at. One token; not a range, not a hedge, not prose. -->
 
-**Just opened, specification phase.** Nothing is designed yet, nothing has been
-taped out, and nothing has been measured.
-
-**What does not exist yet:** no RTL thermometer decoder, no current-cell schematic, no testbench, no layout. `sim/harness/` has not run IHP SG13G2 models yet (issue #2).
+The specification is in draft. The [registered 6+4 decoder](rtl/README.md)
+has an exhaustive cocotb regression. The [SG13G2 smoke fixture](sim/README.md)
+exercises the MOS and resistor models across process corners and in a seeded
+local-mismatch run. Current-cell design and layout follow specification review.
 
 **Not being built yet, and what it waits on:**
 
