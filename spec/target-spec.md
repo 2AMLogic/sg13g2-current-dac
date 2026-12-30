@@ -70,11 +70,28 @@ linearity is scored from the two loaded pin currents (§2).
   setup and 0.3 ns hold at the macro pins. Close setup and hold at 10 ns
   including 0.2 ns clock uncertainty. Use the PDK slow/typical/fast LV timing
   libraries at their characterized conditions and the transistor PVT grid for
-  the loaded drivers and array. Exercise both directions of every unary carry
-  and the 0 ↔ 1023 step. From the edge launching the output, settle to within
-  0.5 differential endpoint LSB of the final DC value by 9 ns and stay there
-  until the next edge. Changing switch gates must meet a 100 ps skew limit,
-  measured as below.
+  the loaded drivers and array.
+- **Timing vectors.** Simulate both directions of all 63 unary carries,
+  0 ↔ 1023, and all 240 ordered changes between different values of the low
+  four bits with the upper six bits held at 31 (codes 496–511). These 368
+  vectors exercise both loaded-output settling and clock-to-gate skew at
+  the conditions below. The two limits also apply beyond this minimum set.
+- **Loaded-output settling.** At every PVT/reference point measure
+  v(t) = V_M(t) − V_P(t) on the clocked, loaded circuit, including extracted
+  parasitics after layout. Let v_DC(k) be its settled differential voltage at
+  code k and h = [v_DC(1023) − v_DC(0)]/1023 its positive differential endpoint
+  LSB (§2). For every ordered old → new code pair, including a repeated code,
+  require |v(t) − v_DC(new)| ≤ 0.5 h **throughout 9 ns ≤ t < 10 ns**, measured
+  from the 50%-rail crossing of the rising macro clock edge launching the output.
+- To cover a class of pairs, give a conservative upper bound on this peak
+  output error over the whole interval for every member. Include the effects
+  of simultaneous switching, coupling and residual charge from preceding legal
+  updates at 100 MS/s. If starting a transient at old-code DC, add a bound
+  for the extra error from reachable initial states. Wherever a bound cannot
+  establish a pass, simulate the remaining cases on the loaded circuit.
+  Resolve peaks between saved points and include numerical uncertainty in the
+  pass decision. Record the classes and bounds, measured cases, and limiting
+  error with its conditions. An uncovered or unresolved case cannot qualify.
 - **Clock-to-gate skew.** At all 45 PVT points simulate at transistor level the
   complete path from the macro `clk` pin to every switch gate: clock buffers,
   output registers, any logic after them, drivers and gate loads, using the
@@ -84,35 +101,39 @@ linearity is scored from the two loaded pin currents (§2).
   and the old and new codes set up before it. For each transition time every
   changing gate's last 50%-rail crossing from that edge. Skew is the latest
   minus the earliest time over all changing gates, rising and falling, in all
-  groups. It therefore includes clock distribution, clock-to-Q, decode,
-  routing, driver and complementary differences. Ideal simultaneous driver
-  inputs or separate timing-library corners do not satisfy this test.
-- **Skew vectors.** At every PVT point simulate both directions of all 63 unary
-  carries, 0 ↔ 1023, and all 240 ordered changes between two different values
-  of the low four bits with the upper six bits held at 31 (codes 496–511).
-  Carries and 0 ↔ 1023 move the four binary controls together. The low-bit
-  changes add the cases where they move in opposite directions, such as
-  1 ↔ 2 (codes 497 ↔ 498), or where some stay quiet.
-- **Unsimulated code changes.** The vectors above are a minimum set. The
-  100 ps limit applies to the skew of every legal code change. Covering each
-  gate's earliest and latest crossings separately does not show this, because
-  they can come from different changes. After extraction, identify the coupling
-  between nets of the clock-to-gate paths, including unary-to-unary and
-  unary-to-binary pairs. At each PVT point bound every gate's earliest and
-  latest crossing over all legal changes that move it, accounting for that
-  coupling and any other dependence on the old and new codes. Add vectors where
-  needed to establish these bounds. Then subtract the smallest earliest bound
-  from the largest latest bound over all gates.
+  groups, and must be at most 100 ps on every legal change. It includes clock
+  distribution, clock-to-Q, decode, routing, driver and complementary
+  differences. Ideal simultaneous driver inputs or separate timing-library
+  corners do not satisfy this test.
+- **Skew coverage.** Different changes can produce each gate's earliest and
+  latest crossings. After extraction, identify the coupling between nets of the
+  clock-to-gate paths, including unary-to-unary and unary-to-binary pairs.
+  At each PVT point bound every gate's earliest and latest crossing over all
+  legal changes that move it, accounting for that coupling and any other
+  dependence on the old and new codes. Add vectors where needed to establish
+  these bounds. Then subtract the smallest earliest bound from the largest
+  latest bound over all gates.
 - **If that span exceeds 100 ps,** either simulate the remaining code changes
   or divide all legal changes into classes. For each class, take the same span
   over only the gates that can change in it, using crossing bounds valid within
   that class. Changes not in a bounded class must be simulated. Record the
-  method, classes and vectors. The skew test fails if any legal change has
-  neither a simulated skew nor a bound of at most 100 ps.
+  method, classes and vectors. For every legal change the measured skew or
+  its upper bound must be at most 100 ps.
 - Supply, timing, full-scale, impedance, power and SFDR limits are deterministic
   PVT tests (local mismatch disabled). The unit-spread and static-yield rows
   have their own Monte Carlo tests below. Physical dimensions are checked once
   against the layout.
+
+**Settling regression.** The [synthetic RC fixture](tests/test_settling.py)
+uses both specified loads at 1.20 V and an ideal 2.000 mA full scale. The
+currents and changing gates ramp together over 100 ps. Connect P through
+40 kΩ to a node with eight 16 fF capacitors, one to each P gate of unary
+groups 29–32 and each M gate of groups 33–36 (numbered from 1). On 0 → 1023,
+four coupled gates rise as four fall. On 448 → 512, four rise together and
+the others stay high. Starting from settled codes, all 368 minimum vectors
+stay within 0.170 differential LSB over the grading interval. In both directions of
+448 ↔ 512, absolute error is 0.682 LSB at 9 ns and 0.561 LSB just before the
+next edge. The settling test must reject the fixture.
 
 ## 2. Endpoint linearity under load
 
