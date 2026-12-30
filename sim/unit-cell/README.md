@@ -5,6 +5,14 @@ at fixed replica biases for the impedance and spread rows of the
 [target specification, §§2–3](../../spec/target-spec.md). The DC data
 include the current at the deselected pin.
 
+The [qualification record](records/20261230-213129-ad6a2af.md) reports a
+305.8479 MΩ minimum incremental resistance and 0.46395% worst source σ/mean
+for 900 µm² of drawn source gate. The largest complete-cell σ/mean is
+0.47795%. As a cross-check, the smallest adjacent 5 mV I–V secant is
+306.7500 MΩ. Across the grid the secant conductance differs from the mean
+small-signal conductance at its ends by at most 0.00836%. The record
+includes the limiting conditions and links to all draws.
+
 ## Reproduce from a clean checkout
 
 Install the [pinned model cards, OSDI compiler and ngspice](../README.md#install-the-pinned-models)
@@ -69,6 +77,25 @@ incremental resistance. `draws.csv.gz` contains the isolated drain current
 and both full-cell pin currents for every draw. `mismatch.csv` gives the
 mean, sample standard deviation, σ/mean, seed and count for every condition
 and experiment. Currents are in amperes. Reference columns are in µA.
+
+To replay an individual archived deck after installing the pinned models,
+unpack it with the recorded netlist and model paths. This example reproduces
+the worst complete-cell mismatch condition.
+
+```sh
+bundle="$PWD/sim/unit-cell/corners/20261230-213129-ad6a2af"
+mkdir -p sim/unit-cell/_build
+replay="$(mktemp -d "$PWD/sim/unit-cell/_build/replay-XXXXXX")"
+cp "$bundle/lsb_cell.spice" "$replay/"
+tar -xzf "$bundle/decks.tar.gz" -C "$replay"
+model_dir="$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice"
+ln -s "$model_dir/models" "$model_dir/osdi" "$replay/"
+(cd "$replay/tt_-40c_1.08v_31.28050ua" && OMP_NUM_THREADS=1 ngspice -n -b mismatch.spice)
+```
+
+This run used OpenVAF-Reloaded v24.0.3mob with the generic CPU target.
+The recorded PSP103 and PSP103 NQS object hashes also match the earlier
+[supply probe](../supply_probe/records/20261230-203242-27ad8dd.md).
 
 The integrated array study must account for its shared bias network,
 both loaded outputs and spatial gradients when scoring all 1,024 codes.

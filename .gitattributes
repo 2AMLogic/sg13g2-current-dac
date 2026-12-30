@@ -5,3 +5,6 @@
 # fully re-derived by the next resync regardless of which side "wins".
 .loom/install-metadata.json merge=ours
 # END LOOM-MANAGED (merge drivers, #4528)
+
+# Preserve the simulator report writer's CSV record terminators on checkout.
+sim/unit-cell/corners/*/mismatch.csv text eol=crlf
