@@ -143,8 +143,15 @@ def compose_deck(
     lines += ["", f"* ---- {pdk.name} models -----------------------------------------------"]
     if pdk.design_include is not None:
         lines.append(f'.include "{absolute_path(pdk.design_include)}"')
-    for section in point.corner.sections:
-        lines.append(f'.lib "{absolute_path(pdk.model_lib)}" {section}')
+    if pdk.additional_model_libs:
+        libraries = [
+            pdk.model_lib,
+            *(pdk.path / rel for rel in pdk.additional_model_libs),
+        ]
+    else:
+        libraries = [pdk.model_lib] * len(point.corner.sections)
+    for library, section in zip(libraries, point.corner.sections, strict=True):
+        lines.append(f'.lib "{absolute_path(library)}" {section}')
 
     if extra_subckts is not None:
         lines += ["", *extra_subckts(pdk)]
@@ -166,6 +173,9 @@ def compose_deck(
         "set numdgt=10",
         "set noaskquit",
     ]
+    # pre_osdi loads the device implementations before ngspice parses the circuit.
+    for module in pdk.osdi_modules:
+        lines.append(f"pre_osdi '{absolute_path(pdk.path / module)}'")
     if num_threads:
         lines.append(f"set num_threads={num_threads}")
     lines += [f"  {analysis}" for analysis in tb.analyses]
@@ -290,8 +300,11 @@ def run_point(
 
     started = time.monotonic()
     try:
+        # A deck with its own OSDI setup must not pick up a user's .spiceinit
+        # for a different installation (or load the same modules twice).
+        startup = ["-n"] if pdk.osdi_modules else []
         proc = subprocess.run(
-            [NGSPICE, "-b", str(deck_path)],
+            [NGSPICE, *startup, "-b", str(deck_path)],
             capture_output=True,
             text=True,
             timeout=timeout_s,
