@@ -532,8 +532,7 @@ def record(run_dir: Path) -> int:
     run = {"engines": sorted(engines) or ["unknown"], "job_id": remote.get("job_id", "none"),
            "backend": "batch" if remote else "local"}
 
-    short = report.git_provenance(HERE.parent.parent)["short"]
-    record_id, bundle = report.reserve_record_id(HERE, short)
+    record_id, bundle = report.reserve_record_id(HERE.parent.parent, HERE)
     (bundle / "request.json").write_bytes((run_dir / "request.json").read_bytes())
     (bundle / "grid.json").write_bytes((FIXTURES / "grid.json").read_bytes())
     (bundle / "provenance.json").write_bytes((run_dir / "provenance.json").read_bytes())
