@@ -76,7 +76,7 @@ pre_osdi ../osdi/psp103_nqs.osdi
 .endc
 .lib ../models/cornerMOSlv.lib mos_{section}
 .temp {temp}
-.options reltol=1e-7 abstol=1e-15 vntol=1e-9 itl1=500 itl2=250
+.options reltol=1e-6 abstol=1e-14 vntol=1e-8 itl1=500 itl2=250
 """
     deck = directory / f"{name}.spice"
     deck.write_text(header + circuit)
@@ -134,7 +134,7 @@ def run_case(work, case, seed, templates, source, cascode):
             if other == 0 and drop in (0, DROPS[-1]):
                 drains.append(drain)
     simulate(directory, "mismatch", corner + "_mismatch", temp,
-             templates["mismatch"].format(**fixed, source_model=source, seed=seed,
+             templates["mismatch"].format(**fixed, low=round(rail - DROPS[-1], 6), source_model=source, seed=seed,
                  samples=DRAWS, **{f"d{i}": d for i, d in enumerate(drains)}))
     return directory, seed, drains
 

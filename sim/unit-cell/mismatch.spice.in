@@ -1,32 +1,46 @@
-* One isolated source and one complete cell. Their biases stay fixed across draws.
+* The isolated source and complete cell share fixed, nominal replica biases.
 .include ../lsb_cell.spice
 Vbias vb 0 {vbias}
 Vcas vc 0 {vcas}
-Vstate state 0 0
-* States 0..3: P at rail, P low, M at rail, M low. Other pin at rail.
-Bgp gp 0 v={rail}*pwl(v(state),0,1,1,1,2,0,3,0)
-Bgm gm 0 v={rail}-v(gp)
-Bp pdrive 0 v={rail}-0.15*pwl(v(state),0,0,1,1,2,0,3,0)
-Bm mdrive 0 v={rail}-0.15*pwl(v(state),0,0,2,0,3,1)
-Vp pdrive p 0
-Vm mdrive m 0
+Vp p 0 {rail}
+Vm m 0 {rail}
+Vgp gp 0 {rail}
+Vgm gm 0 0
 Xcell p m gp gm vb vc 0 lsb_cell
-
-* Reproduce the isolated source's drain from the four nominal cell OPs.
-Bdrain ddrive 0 v=pwl(v(state),0,{d0},1,{d1},2,{d2},3,{d3})
-Viso ddrive d 0
+Vd d 0 {d0}
 Xiso d vb 0 0 {source_model}
 
 .control
 set wr_singlescale
 set numdgt=15
+* P at rail, P low, M at rail, M low. Other pin at rail in each state.
+compose p_values values {rail} {low} {rail} {rail}
+compose m_values values {rail} {rail} {rail} {low}
+compose gp_values values {rail} {rail} 0 0
+compose gm_values values 0 0 {rail} {rail}
+* Isolated source drain voltages from the four nominal full-cell OPs.
+compose d_values values {d0} {d1} {d2} {d3}
 setseed {seed}
 repeat {samples}
   reset
-  dc Vstate 0 3 1
-  wrdata draws.dat v(p) v(m) v(gp) v(gm) v(d) i(viso) i(vp) i(vm)
-  set appendwrite
-  destroy $curplot
+  let k = 0
+  repeat 4
+    alter Vp dc = p_values[k]
+    alter Vm dc = m_values[k]
+    alter Vgp dc = gp_values[k]
+    alter Vgm dc = gm_values[k]
+    alter Vd dc = d_values[k]
+    op
+    let state = const.k
+    setscale state
+    let source_a = -i(vd)
+    let p_a = -i(vp)
+    let m_a = -i(vm)
+    wrdata draws.dat v(p) v(m) v(gp) v(gm) v(d) source_a p_a m_a
+    set appendwrite
+    destroy $curplot
+    let k = k + 1
+  end
 end
 quit
 .endc
