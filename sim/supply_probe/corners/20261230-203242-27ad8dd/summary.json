@@ -1,0 +1,231 @@
+{
+ "requested": {
+  "lv": {
+   "dc_points": 4185,
+   "tran_cases": 90
+  },
+  "hv": {
+   "dc_points": 4185,
+   "tran_cases": 90
+  }
+ },
+ "summary": {
+  "lv": {
+   "dc_points": 4185,
+   "tran_cases": 90,
+   "margin_source_v": {
+    "value": 0.05529101726909999,
+    "at": "ss, 125 \u00b0C, 1.08 V, 2.2 mA, out 0.930 V"
+   },
+   "margin_cascode_v": {
+    "value": 0.24882732604609997,
+    "at": "ss, -40 \u00b0C, 1.08 V, 2.2 mA, out 0.930 V"
+   },
+   "margin_switch_v": {
+    "value": 0.02094118295230002,
+    "at": "ff, 125 \u00b0C, 1.08 V, 1.8 mA, out 0.930 V"
+   },
+   "r_tf_ohm": {
+    "value": 293358087.4799301,
+    "at": "ss, 125 \u00b0C, 1.08 V, 2.2 mA, out 0.930 V"
+   },
+   "r_secant_ohm": {
+    "value": 294210582.9928652,
+    "at": "ss, 125 \u00b0C, 1.08 V, 2.2 mA, out 0.935 V"
+   },
+   "cascode_estimate_ohm": {
+    "value": 21553392.02838542,
+    "at": "ss, -40 \u00b0C, 1.08 V, 2.2 mA, out 0.930 V"
+   },
+   "gate_v_min": {
+    "value": 0.04058003,
+    "at": "ff, 125 \u00b0C, 1.32 V, 1.8 mA, out 1.170 V"
+   },
+   "gate_v_max": {
+    "value": 0.2403748,
+    "at": "ss, -40 \u00b0C, 1.08 V, 2.2 mA, out 0.930 V"
+   },
+   "gm_id_source": {
+    "value": 33.350732186034435,
+    "at": "ff, -40 \u00b0C, 1.32 V, 1.8 mA, out 1.170 V"
+   },
+   "secant_vs_tf_max_rel": 8.804201638468179e-05,
+   "skew_s": {
+    "value": 2.1204999999999825e-11,
+    "at": "sf, 125 \u00b0C, 1.08 V, load 0, edge 1"
+   },
+   "delay_s": {
+    "value": 1.5786500000000047e-10,
+    "at": "ss, 125 \u00b0C, 1.08 V, load 0, edge 1"
+   },
+   "stress_dc": {
+    "gs": {
+     "value": 0.9828527071698,
+     "device": "x4",
+     "at": "ff, 125 \u00b0C, 1.32 V, 1.8 mA, out 1.320 V"
+    },
+    "gd": {
+     "value": 1.32,
+     "device": "x4",
+     "at": "tt, -40 \u00b0C, 1.32 V, 1.8 mA, out 1.170 V"
+    },
+    "gb": {
+     "value": 1.32,
+     "device": "x3",
+     "at": "tt, -40 \u00b0C, 1.32 V, 1.8 mA, out 1.170 V"
+    },
+    "ds": {
+     "value": 0.7627041476926,
+     "device": "x2",
+     "at": "ff, 125 \u00b0C, 1.32 V, 1.8 mA, out 1.320 V"
+    },
+    "db": {
+     "value": 1.32,
+     "device": "x4",
+     "at": "tt, -40 \u00b0C, 1.32 V, 1.8 mA, out 1.170 V"
+    },
+    "sb": {
+     "value": 0.9828527071698,
+     "device": "x3",
+     "at": "ff, 125 \u00b0C, 1.32 V, 1.8 mA, out 1.320 V"
+    }
+   },
+   "stress_tran": {
+    "gs": {
+     "value": 1.36984544857,
+     "device": "xgn.xn",
+     "at": "ss, -40 \u00b0C, 1.32 V, load 0"
+    },
+    "gd": {
+     "value": 1.369237231997,
+     "device": "xgn.xn",
+     "at": "ss, -40 \u00b0C, 1.32 V, load 0"
+    },
+    "gb": {
+     "value": 1.36984544857,
+     "device": "xgn.xn",
+     "at": "ss, -40 \u00b0C, 1.32 V, load 0"
+    },
+    "ds": {
+     "value": 1.36984544857,
+     "device": "xb.xn",
+     "at": "ss, -40 \u00b0C, 1.32 V, load 0"
+    },
+    "db": {
+     "value": 1.36984544857,
+     "device": "xb.xn",
+     "at": "ss, -40 \u00b0C, 1.32 V, load 0"
+    }
+   }
+  },
+  "hv": {
+   "dc_points": 4185,
+   "tran_cases": 90,
+   "margin_source_v": {
+    "value": 0.20586466218820001,
+    "at": "ss, 125 \u00b0C, 2.97 V, 2.2 mA, out 2.820 V"
+   },
+   "margin_cascode_v": {
+    "value": 1.070542785538,
+    "at": "ss, 125 \u00b0C, 2.97 V, 2.2 mA, out 2.820 V"
+   },
+   "margin_switch_v": {
+    "value": 0.8892899720511999,
+    "at": "ff, 125 \u00b0C, 2.97 V, 1.8 mA, out 2.820 V"
+   },
+   "r_tf_ohm": {
+    "value": 8325352673.710059,
+    "at": "ss, -40 \u00b0C, 3.3 V, 2.2 mA, out 3.300 V"
+   },
+   "r_secant_ohm": {
+    "value": 8478168719.430629,
+    "at": "ss, -40 \u00b0C, 3.3 V, 2.2 mA, out 3.300 V"
+   },
+   "cascode_estimate_ohm": {
+    "value": 1369106115.4348907,
+    "at": "ss, -40 \u00b0C, 2.97 V, 2.2 mA, out 2.820 V"
+   },
+   "gate_v_min": {
+    "value": 0.3850237,
+    "at": "ff, 125 \u00b0C, 2.97 V, 1.8 mA, out 2.820 V"
+   },
+   "gate_v_max": {
+    "value": 0.668811,
+    "at": "ss, -40 \u00b0C, 2.97 V, 2.2 mA, out 2.820 V"
+   },
+   "gm_id_source": {
+    "value": 25.22196268686537,
+    "at": "ff, -40 \u00b0C, 3.3 V, 1.8 mA, out 3.300 V"
+   },
+   "secant_vs_tf_max_rel": 0.0004996791345484031,
+   "skew_s": {
+    "value": 6.982600000000009e-10,
+    "at": "ss, 125 \u00b0C, 1.32 V, load 1, edge 2"
+   },
+   "delay_s": {
+    "value": 3.881758000000001e-09,
+    "at": "ss, -40 \u00b0C, 1.08 V, load 0, edge 1"
+   },
+   "stress_dc": {
+    "gs": {
+     "value": 1.757852100692,
+     "device": "x4",
+     "at": "ff, 125 \u00b0C, 3.3 V, 1.8 mA, out 3.300 V"
+    },
+    "gd": {
+     "value": 3.3,
+     "device": "x4",
+     "at": "tt, -40 \u00b0C, 3.3 V, 1.8 mA, out 3.150 V"
+    },
+    "gb": {
+     "value": 2.7,
+     "device": "x3",
+     "at": "tt, -40 \u00b0C, 2.97 V, 1.8 mA, out 2.820 V"
+    },
+    "ds": {
+     "value": 1.692943910375,
+     "device": "x4",
+     "at": "ss, -40 \u00b0C, 3.3 V, 2.2 mA, out 3.150 V"
+    },
+    "db": {
+     "value": 3.3,
+     "device": "x4",
+     "at": "tt, -40 \u00b0C, 3.3 V, 1.8 mA, out 3.150 V"
+    },
+    "sb": {
+     "value": 1.757852100692,
+     "device": "x3",
+     "at": "ff, 125 \u00b0C, 3.3 V, 1.8 mA, out 3.300 V"
+    }
+   },
+   "stress_tran": {
+    "gs": {
+     "value": 3.025347550866,
+     "device": "xap",
+     "at": "fs, 125 \u00b0C, 1.32 V, load 0"
+    },
+    "gd": {
+     "value": 3.012926234243,
+     "device": "xgp.xn",
+     "at": "fs, 125 \u00b0C, 1.32 V, load 1"
+    },
+    "gb": {
+     "value": 3.025347550866,
+     "device": "xap",
+     "at": "fs, 125 \u00b0C, 1.32 V, load 0"
+    },
+    "ds": {
+     "value": 3.025347550866,
+     "device": "xbp",
+     "at": "fs, 125 \u00b0C, 1.32 V, load 0"
+    },
+    "db": {
+     "value": 3.025347550866,
+     "device": "xbp",
+     "at": "fs, 125 \u00b0C, 1.32 V, load 0"
+    }
+   }
+  }
+ },
+ "failed": []
+}

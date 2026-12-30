@@ -4,7 +4,7 @@ The smoke fixture biases two identical diode-connected `sg13_lv_nmos`
 devices at half the fixture supply, and two identical `rppd` resistors at
 the full supply. Separate voltage sources measure all four branch currents.
 The nominal **fixture supply is 1.20 V**. The DAC analog rail is a separate
-design decision in issue #1.
+design decision in [DR-0001](../spec/decision-records/DR-0001-supply-and-unit-cell.md).
 
 ## Install the pinned models
 
@@ -94,3 +94,28 @@ Each `run` writes an append-only record, a frozen manifest and circuit,
 composed decks and raw logs under its experiment directory. Add
 `--no-write` for a disposable run. The [harness guide](harness/README.md)
 describes the evidence format.
+
+## DR-0001 supply probes
+
+The LV/HV comparison behind
+[DR-0001](../spec/decision-records/DR-0001-supply-and-unit-cell.md):
+270 DC decks (31 output voltages each) and 180 transient decks. After the
+installation above, with `openvaf-r` still on `PATH` and `PDK_ROOT` set, run
+from the repository root. `klt` must be installed with access to the batch
+fleet.
+
+```sh
+run="$PWD/sim/supply_probe/_build/run"   # must not exist yet
+python3 -m sim.supply_probe.probe render "$run"
+klt sim "$run/request.json" -o "$run/out" --report-out "$run/report.json" \
+  --wait-for-capacity 600 --format json
+python3 -m sim.supply_probe.probe record "$run"
+```
+
+Without the fleet, add `--backend local-parallel` to the `klt sim` command.
+
+`render` checks the PDK release and the compiler binary, writes one deck per
+case, and copies the model cards and locally compiled OSDI objects beside them,
+so the runner executes those files. `record` requires exactly one complete
+result per requested case and exits 1 otherwise, after writing an `error`
+record. [Recorded run](supply_probe/records/20261230-203242-27ad8dd.md).
