@@ -80,7 +80,9 @@ python3 -m sim.harness.cli selftest sim/smoke --jobs 4
   first reset, reloads the model parameters for each operating point, and
   records 32 draws of each pair's branch-current difference. The sample
   standard deviation (N − 1 denominator) must be at least 1 pA for each
-  pair. The raw log includes every draw.
+  pair. With seed 2026 the NMOS difference had σ = 2.34886 µA and the
+  resistor difference had σ = 3.70687 µA. [Mismatch record](mismatch/records/20261230-162249-2eaf678.md) ·
+  [raw draws](mismatch/corners/20261230-162249-2eaf678/tt_mismatch_27c_1.20v.log).
 - **Process control.** `selftest` runs five MOS corners at −40, 27 and
   125 °C and 1.08, 1.20 and 1.32 V, with resistors typical throughout.
   It repeats all 45 labelled points with every MOS section forced to typical.

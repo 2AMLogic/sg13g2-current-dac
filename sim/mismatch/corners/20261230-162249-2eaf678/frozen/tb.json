@@ -1,0 +1,37 @@
+{
+  "name": "SG13G2 local mismatch",
+  "netlist": "../../smoke/testbench/devices.spice",
+  "netlist_provenance": "schematic (hand-written model-loading fixture)",
+  "claim": "Typical local mismatch produces nonzero sample standard deviations in both matched-pair current differences.",
+  "corners": ["tt_mismatch"],
+  "temperatures_c": [27],
+  "nominal_supply_v": 1.2,
+  "supply_tolerance": 0,
+  "analyses": [
+    "let seed = 2026",
+    "setseed $&seed",
+    "let samples = 32",
+    "let dm = 0 * vector(samples)",
+    "let dr = 0 * vector(samples)",
+    "let k = 0",
+    "repeat $&samples",
+    "  reset",
+    "  op",
+    "  let const.dm[k] = i(vmb) - i(vma)",
+    "  let const.dr[k] = i(vrb) - i(vra)",
+    "  let const.k = k + 1",
+    "end",
+    "print dm dr"
+  ],
+  "measure": {
+    "seed": "seed",
+    "samples": "k",
+    "mos_delta_sigma_a": "stddev(dm)",
+    "res_delta_sigma_a": "stddev(dr)"
+  },
+  "checks": {
+    "samples": {"min": 32, "max": 32},
+    "mos_delta_sigma_a": {"min": 1e-12},
+    "res_delta_sigma_a": {"min": 1e-12}
+  }
+}
