@@ -1,6 +1,12 @@
 # DR-0001 · Supply and unit cell
 
-Status: RATIFIED
+Status: proposed
+
+The comparison below reports sizing probes run while drafting. No runnable
+testbench or `sim/` record of them is committed, so the numbers are not yet
+evidence and this decision is not ratified. Ratification needs the probes
+recorded through `sim/harness/` with the toolchain pinned in
+[`sim/README.md`](../../sim/README.md).
 
 Use a common 1.20 V ±10% rail for the `sg13_lv` NMOS sink array, steering
 drivers and decoder. Budget 800 µm² of drawn **source** gate per 1-LSB unit.
