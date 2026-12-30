@@ -26,9 +26,10 @@ designed and verified by AI agents — a **mixed-signal** block.
   and neither may have authored the PR or the design. They follow
   centrally pinned instructions and record their reviews against that head.
   Once every review that applies approves the current head, merge it. The
-  operator does not sign off first (operator ruling of 2026-12-25;
+  operator does not sign off first (operator ruling 2026-12-03;
   `2AMLogic/loom#16708`) and can veto for 24 hours after the merge. Do not
-  wait for `2am/ratification`: nothing posts it here. If you push again,
+  wait for `2am/ratification`: the status was removed on 2026-12-25
+  (`2AMLogic/2am#10320`) and nothing posts it here. If you push again,
   repeat the reviews that apply on the new head. Keep reviewer files out of
   this repo.
 
