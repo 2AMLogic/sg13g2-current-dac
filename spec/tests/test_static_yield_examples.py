@@ -55,11 +55,13 @@ def endpoint_errors(trace):
     return inl, dnl
 
 
-def evaluate(*, p_gain=1.0, m_gain=1.0, resistance=100e6, shared_bias=False):
+def evaluate(
+    *, p_gain=1.0, m_gain=1.0, resistance=100e6, shared_bias=False, sigma=0.0055
+):
     site_rng = np.random.Generator(np.random.PCG64(1302))
     group_rng = np.random.Generator(np.random.PCG64(1303))
     unary = SITE_GROUPS >= 4
-    site_sigma = np.where(unary, 0.0050, 0.0055) if shared_bias else 0.0055
+    site_sigma = np.where(unary, 0.0050, 0.0055) if shared_bias else sigma
     group_sigma = np.sqrt(0.0055**2 - 0.0050**2)
     failures = 0
     max_drop = 0.0
@@ -100,3 +102,8 @@ class StaticYieldExamples(unittest.TestCase):
     def test_equal_unit_variance_can_hide_shared_bias_failures(self):
         self.assertEqual(evaluate(shared_bias=True)[0], 1225)
         self.assertEqual(evaluate()[0], 1)
+
+    def test_planning_budget_depends_on_total_spread(self):
+        for sigma, failures in ((0.0060, 5), (0.0065, 26), (0.0075, 156)):
+            with self.subTest(sigma=sigma):
+                self.assertEqual(evaluate(sigma=sigma)[0], failures)

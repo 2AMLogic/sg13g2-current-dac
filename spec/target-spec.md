@@ -5,7 +5,9 @@ Status: RATIFIED in part. Only rows marked RATIFIED in the table are ratified.
 This macro accepts a registered 10-bit sample every 10 ns and sinks current from
 two 50 Ω loads. Its intended use is a modest-swing, baseband differential output
 on a 1.2 V mixed-signal chip. At nominal full scale each pin moves 100 mV and the
-differential signal spans 200 mV peak to peak. The targets below are acceptance
+differential signal spans 200 mV peak to peak. The full scale is fixed, with no
+per-die trim. The update rate and 2 mA full scale suit this on-chip baseband use
+and do not claim parity with standalone 10-bit DACs. The targets below are acceptance
 limits for ratified rows and candidates for proposed rows. Stretch values are objectives for a later design. The supply choice and
 cell-sizing estimates are in [DR-0001](decision-records/DR-0001-supply-and-unit-cell.md).
 
@@ -19,16 +21,17 @@ cell-sizing estimates are in [DR-0001](decision-records/DR-0001-supply-and-unit-
 | SFDR near 0.45 × f_clk | ≥60 dBc | ≥70 dBc | §4 | RATIFIED |
 | Unit-cell DC output impedance | ≥100 MΩ over the compliance window | ≥150 MΩ | §2, DR-0001 | proposed |
 | Source gate area & local mismatch | ≥800 µm² per unit, source current σ/mean ≤0.50% | — | §3, DR-0001 | proposed |
-| Active power at full scale, 100 MS/s | ≤8.0 mW | — | §5 | RATIFIED |
+| Active power at full scale, 100 MS/s | ≤8.0 mW | — | §5 | proposed |
 | Macro area | ≤1.60 mm² | ≤1.40 mm² | §5 | proposed |
 
-Four rows stay `proposed` until their evidence is recorded in `sim/`:
+Five rows stay `proposed` until their evidence is recorded in `sim/`:
 
 | Proposed row | Evidence needed before ratification |
 |---|---|
 | Analog / digital supplies | Runnable testbench and records for the DR-0001 LV/HV comparison |
 | Unit-cell DC output impedance | Runnable testbench and records of the complete selected unit over PVT |
 | Source gate area & local mismatch | Unit-cell Monte Carlo (§3 step 1) on the sized cell |
+| Active power | A recorded estimate or measurement of switched capacitance (clock tree, decoder, drivers, gates, routing), short-circuit current and bias current |
 | Macro area | A floorplan or layout that supports the unit pitch and periphery |
 
 Ratified rows still apply their test conditions, including the §1 rail values and
@@ -241,6 +244,17 @@ die, skipping the dummy. Restart the stream for each gradient. With m = 1
 and Z_u = 100 MΩ, this gives one failed die in 10,000 in each of the nine
 gradient cases and a largest peak of 0.5071 LSB on P.
 
+The 0.23% term is an assumption with no SG13G2 measurement behind it. It is
+less than half the 0.56% that the
+[Sky130 budget](https://github.com/2AMLogic/sky130-current-dac/blob/38b97b4cabdae3e784f6e73da92251a4266cf7c0/spec/target-spec.md)
+allows for cascode, switch and local bias error, and this budget also has no
+quadratic gradient term. The result depends strongly on it. At zero gradient
+the same draws give 5 failures at σ = 0.60%, 26 at 0.65% and 156 at 0.75%, the
+Sky130 total. The limit is 20. The planning score therefore does not show that
+the static linearity row is achievable if the complete cell spreads 0.65% or
+more. If steps 1–6 find that, the design must reduce the spread; the row's
+limits do not change.
+
 **Scorer regressions.** Before using a scorer for qualification, reproduce
 the following synthetic results at zero gradient with the same site order,
 loads and endpoint fits. Set deselected current to zero. Use the planning
@@ -299,7 +313,10 @@ endpoint, alternating 0/1023 every clock, and the §4 sine, at every §1 point.
 At 1.32 V the current path costs up to 2.904 mW. Allow 1.80 mW for local
 bias and leakage, 0.043 mW at the reference pin and 2.614 mW for switching
 (15 pF effective switched capacitance × 1.32² V² × 100 MHz). The remaining
-0.639 mW is margin in the 8.0 mW target.
+0.639 mW is margin in the 8.0 mW target. The 15 pF and 1.80 mW figures are
+unverified assumptions with no derivation or simulation behind them. The 15 pF
+is meant to cover short-circuit current as well. The power row stays proposed
+until both are recorded in `sim/`.
 
 **Area.** Measure width × height of the final DRC-clean, LVS-matched hard
 macro boundary. Include active and dummy units, matching space, taps, guards,

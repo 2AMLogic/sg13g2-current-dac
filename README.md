@@ -69,7 +69,7 @@ The [supply decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) der
 | SFDR near 0.45 × f_clk | ≥60 dBc | ≥70 dBc | §4 | RATIFIED |
 | Unit-cell DC output impedance | ≥100 MΩ over the compliance window | ≥150 MΩ | §2, DR-0001 | proposed |
 | Source gate area & local mismatch | ≥800 µm² per unit, source current σ/mean ≤0.50% | — | §3, DR-0001 | proposed |
-| Active power at full scale, 100 MS/s | ≤8.0 mW | — | §5 | RATIFIED |
+| Active power at full scale, 100 MS/s | ≤8.0 mW | — | §5 | proposed |
 | Macro area | ≤1.60 mm² | ≤1.40 mm² | §5 | proposed |
 
 Issue #1 takes this target spec through review. A separate EE reviewer and a
