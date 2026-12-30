@@ -201,6 +201,7 @@ def render(out: Path) -> None:
         "decks": [{"id": c["id"], "deck": f"{c['id']}.spice", "timeout_s": 120}
                   for c in cases],
         "options": {"max_workers": 8, "ngspice_init": ["set num_threads=1"]},
+        "batch": {"job_timeout_s": 3000},
     }
     (out / "request.json").write_text(json.dumps(request, indent=1) + "\n")
     commit = subprocess.run(["git", "-C", str(pdk.path), "rev-parse", "HEAD"],
