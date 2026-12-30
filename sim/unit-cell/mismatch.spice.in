@@ -1,0 +1,33 @@
+* One isolated source and one complete cell. Their biases stay fixed across draws.
+.include ../lsb_cell.spice
+Vbias vb 0 {vbias}
+Vcas vc 0 {vcas}
+Vstate state 0 0
+* States 0..3: P at rail, P low, M at rail, M low. Other pin at rail.
+Bgp gp 0 v={rail}*pwl(v(state),0,1,1,1,2,0,3,0)
+Bgm gm 0 v={rail}-v(gp)
+Bp pdrive 0 v={rail}-0.15*pwl(v(state),0,0,1,1,2,0,3,0)
+Bm mdrive 0 v={rail}-0.15*pwl(v(state),0,0,2,0,3,1)
+Vp pdrive p 0
+Vm mdrive m 0
+Xcell p m gp gm vb vc 0 lsb_cell
+
+* Reproduce the isolated source's drain from the four nominal cell OPs.
+Bdrain ddrive 0 v=pwl(v(state),0,{d0},1,{d1},2,{d2},3,{d3})
+Viso ddrive d 0
+Xiso d vb 0 0 {source_model}
+
+.control
+set wr_singlescale
+set numdgt=15
+setseed {seed}
+repeat {samples}
+  reset
+  dc Vstate 0 3 1
+  wrdata draws.dat v(p) v(m) v(gp) v(gm) v(d) i(viso) i(vp) i(vm)
+  set appendwrite
+  destroy $curplot
+end
+quit
+.endc
+.end
