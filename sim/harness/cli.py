@@ -239,12 +239,6 @@ def _toolchain_preflight(
     ``warn_on_override`` prints the drift when it is overridden (for
     commands with no saved Environment section to record it in).
     """
-    try:
-        ngspice = ngspice_version()
-    except NgspiceMissing as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
-
     try:  # a malformed pin file must not read as a satisfied toolchain
         pins = toolchain_mod.load_pins(SIM_DIR)
     except toolchain_mod.PinsError as exc:
@@ -252,6 +246,16 @@ def _toolchain_preflight(
               "Fix sim/toolchain.json (or remove the bad key); nothing was simulated.",
               file=sys.stderr)
         return 1
+    pdk_drifts = toolchain_mod.check_pdk(pdk.version, pins.get("pdk_version"))
+    if pdk_drifts and not allow_drift:
+        print(toolchain_mod.format_drifts(pdk_drifts), file=sys.stderr)
+        return 3
+    try:
+        ngspice = ngspice_version()
+    except NgspiceMissing as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
     drifts = toolchain_mod.check(pdk.version, ngspice, sys.version.split()[0], pins)
     if drifts and not allow_drift:
         print(toolchain_mod.format_drifts(drifts), file=sys.stderr)
@@ -560,6 +564,17 @@ def cmd_selftest(args: argparse.Namespace) -> int:
               "switching is not taking effect (every corner simulated as typical)",
               file=sys.stderr)
         return 1
+    for label, results, sensitivity in (
+        ("normal", normal_results, normal_sensitivity),
+        ("forced typical", sabotaged_results, sabotaged_sensitivity),
+    ):
+        print(
+            f"{label}: {len(results)} distinct PVT points with all {len(measure_names)} measurements"
+        )
+        for name in measure_names:
+            spread = sensitivity[name]["process"]["max_pct"]
+            value = "undefined" if spread is None else f"{spread:.6g}%"
+            print(f"  {name} max process spread: {value}")
     print("ok: corner switching demonstrably changes the simulated result")
     return 0
 

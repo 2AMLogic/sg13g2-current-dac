@@ -1,6 +1,6 @@
 # SG13G2 differential current-steering DAC
 
-Status: proposed
+Status: RATIFIED
 
 This macro accepts a registered 10-bit sample every 10 ns and sinks current from
 two 50 Ω loads. Its intended use is a modest-swing, baseband differential output
@@ -56,8 +56,21 @@ cell-sizing estimates are in [DR-0001](decision-records/DR-0001-supply-and-unit-
   the loaded drivers and array. Exercise both directions of every unary carry
   and the 0 ↔ 1023 step. From the edge launching the output, settle to within
   0.5 differential endpoint LSB of the final DC value by 9 ns and stay there
-  until the next edge. Measure maximum complementary and inter-group 50%-gate
-  crossing skew for changing paths against a 100 ps allocation.
+  until the next edge. Changing switch gates must meet a 100 ps skew limit,
+  measured as below.
+- **Clock-to-gate skew.** At all 45 PVT points simulate at transistor level the
+  complete path from the macro `clk` pin to every switch gate: clock buffers,
+  output registers, any logic after them, drivers and gate loads, using the
+  implemented netlist and extracted parasitics after layout. The decoder's
+  standard cells use the same MOS corner, temperature and rail as the array,
+  including `sf` and `fs`. Apply one `clk` edge with the specified input ramp
+  and the old and new codes set up before it. For each transition time every
+  changing gate's last 50%-rail crossing from that edge. Skew is the latest
+  minus the earliest time over all changing gates, rising and falling, in all
+  groups. It therefore includes clock distribution, clock-to-Q, decode,
+  routing, driver and complementary differences. Cover both directions of all
+  63 unary carries and 0 ↔ 1023. Ideal simultaneous driver inputs or separate
+  timing-library corners do not satisfy this test.
 - Supply, timing, full-scale, impedance, power and SFDR limits are deterministic
   PVT tests (local mismatch disabled). The unit-spread and static-yield rows
   have their own Monte Carlo tests below. Physical dimensions are checked once
@@ -101,7 +114,7 @@ Z_u ≥ max_k R k [2(N−k)−1] = 26.13765 MΩ, rounded up to the draft's
 Scoring the legs as well as D exposes pin errors that cancel in the differential
 output. [Origin of the draft floor, Sky130 §6](https://github.com/2AMLogic/sky130-current-dac/blob/38b97b4cabdae3e784f6e73da92251a4266cf7c0/spec/target-spec.md#6-scoring-inl-and-dnl)
 
-At the proposed 100 MΩ floor the largest per-leg impedance errors are
+At the 100 MΩ floor the largest per-leg impedance errors are
 0.130783 LSB INL and 0.000511 LSB DNL. The differential INL is 0.0000129 LSB.
 This leaves about 0.369 LSB of per-leg INL for mismatch and gradient. The
 draft 40.4 MΩ stretch is below the new floor. The 150 MΩ stretch reduces
@@ -120,13 +133,21 @@ below to combine errors with the actual endpoint slope in each draw.
    sample standard deviation divided by the mean. The worst source value must
    meet 0.50%. Inspect the aggregate drawn W × L of the current-setting
    devices per 1-LSB unit. The cascode and switch gates do not count.
-2. For the array calculation draw 1,023 independent zero-mean Gaussian
+2. At each PVT/reference point also extract, with local mismatch disabled, the
+   zero-load-drop current of every physical site from the implemented netlist
+   (the extracted netlist after layout), in both switch selections:
+   I_nom,j,P and I_nom,j,M. These retain systematic differences between sites
+   and groups, such as ratio, replica or bias-distribution errors. Divide them
+   all by one common number, the mean over the 1,023 active sites and both
+   selections, to give m_j,P and m_j,M. Do not renormalize by group or site.
+   Before an implementation exists, planning calculations use m = 1.
+3. For the array calculation draw 1,023 independent zero-mean Gaussian
    fractional errors per die. Use σ = max(0.0055, worst measured complete-unit
    spread at this condition). The 0.55% planning value allows 0.50% source
    spread plus 0.23% independent local error from the remaining path in
    quadrature. Common reference gain is shared across the die. Keep the same
    physical errors through all codes and both outputs, including binary carries.
-3. Use a 32 × 32 grid with row-major site j = 32r+c and centered coordinates
+4. Use a 32 × 32 grid with row-major site j = 32r+c and centered coordinates
    (x,y) = (c−15.5,r−15.5) in pitches. Site 495 is the 1-LSB cell and its
    mirror 528 is a dummy. List (j,1023−j) in increasing j from 0 to 511,
    skipping 495. Give the first 1, 2 and 4 **pairs**, successively, to binary
@@ -134,15 +155,16 @@ below to combine errors with the actual endpoint slope in each draw.
    unary groups of eight pairs. At k select the first floor(k/16) unary groups
    and the binary groups enabled by k mod 16 for P. M takes every other active
    site. Check the actual placed coordinates and switching order again after layout.
-4. Add a fixed **0.50% peak-to-peak linear current gradient** across the
+5. Add a fixed **0.50% peak-to-peak linear current gradient** across the
    projected array width. For θ = 0°, 45°, 90°, 135° and s = −1,+1, use
    g_j = s × 0.0025 (x cos θ + y sin θ) / [15.5 (|cos θ|+|sin θ|)].
    Include a ninth case with g_j = 0. These are design stress assumptions.
-   A unit contributes I_u(1 + ε_j + g_j). The paired groups cancel the linear
+   A unit selected to output q ∈ {P, M} contributes
+   I_u m_j,q (1 + ε_j + g_j) to S_q. The paired groups cancel the linear
    term. For the unpaired LSB, |g_495| ≤ 0.00008065, about 0.000081 per-leg
    LSB before loading. Record extracted bias gradients and IR drop separately
    and include them in the post-layout transfer when available.
-5. Score 10,000 whole-die draws per PVT/reference/gradient case with §2.
+6. Score 10,000 whole-die draws per PVT/reference/gradient case with §2.
    Generate standard normals in row-major active-site order (skip the dummy),
    using NumPy PCG64 seed 1302, restarting the stream for each condition so
    that the same random dies see every stress. A draw passes only when **all
@@ -160,10 +182,16 @@ h = 1.998977523. The differential INLs at 511 and 512 are +3.27×10⁻⁸ and
 on any trace anywhere in this draw are 0.130783 INL and 0.000511 DNL. It passes.
 A draw with 0.49 LSB peak INL but 0.51 LSB peak DNL on M fails once.
 
-As a budget check, applying steps 2–5 at the assumed floors of 100 MΩ and
+As a budget check, applying steps 3–6 with m = 1 at the assumed floors of 100 MΩ and
 0.55% gave one failed die in 10,000 in each of the nine gradient cases.
 The largest peak across those draws was 0.5071 LSB on P. This calculation
-checks the allocation. Qualification needs the PVT-specific inputs from step 1.
+checks the allocation. Qualification needs the PVT-specific inputs from steps 1 and 2.
+
+**Scorer regression.** Set m = 1.04 on the 15 binary-weighted units and 1 on
+the unary units (both selections), use Z_u = 100 MΩ, zero gradient and zero
+random error. The P-leg DNL at code 16 must be −0.60004 LSB, so the case
+fails. With σ = 0.0055 and seed 1302 all 10,000 draws must fail. A scorer that
+passes either case has discarded the systematic error.
 
 ## 4. In-band SFDR
 

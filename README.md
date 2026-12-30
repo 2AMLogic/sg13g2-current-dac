@@ -31,14 +31,16 @@ Design stage: spec
      — describing what this repo has produced and recorded evidence for, never
      what it is aiming at. One token; not a range, not a hedge, not prose. -->
 
-**Specification phase.** The decision record contains pre-layout sizing probes.
-The DAC implementation, tape-out and silicon measurements are pending.
-
-**What does not exist yet:** no RTL thermometer decoder, no current-cell schematic, no integrated DAC testbench, no layout. `sim/harness/` has not run IHP SG13G2 models yet (issue #2).
+**Specification phase.** The [registered 6+4 decoder](rtl/README.md)
+has an exhaustive cocotb regression. The [SG13G2 smoke fixture](sim/README.md)
+exercises the MOS and resistor models across process corners and in a seeded
+local-mismatch run. The decision record contains pre-layout sizing probes.
+Current-cell schematic, integrated DAC testbench, layout, tape-out and silicon
+measurements are pending.
 
 **Design dependencies**
 
-- The proposed [supply and unit-cell decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) selects a 1.2 V `sg13_lv` array. Schematic sizing follows specification ratification. Array layout follows unit-cell mismatch and compliance checks.
+- The [supply and unit-cell decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) selects a 1.2 V `sg13_lv` array. Schematic sizing follows specification ratification. Array layout follows unit-cell mismatch and compliance checks.
 - The macro receives a reference current at its boundary. The system reference generator can use [sg13g2-bandgap](https://github.com/2AMLogic/sg13g2-bandgap) and [sg13g2-opamp](https://github.com/2AMLogic/sg13g2-opamp). Its accuracy and power boundary are defined in the target spec.
 
 ## Built agent-native
@@ -52,7 +54,7 @@ result. Where the agents hit friction with the open-source tooling — most ofte
 filed as a public issue against the tool itself, so the fix benefits everyone
 using IHP SG13G2, not just this repo.
 
-## Target specification (proposed in issue #1)
+## Target specification (issue #1)
 
 Section numbers in the test column refer to the [target specification](spec/target-spec.md).
 The [supply decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) derives the unit-cell targets.

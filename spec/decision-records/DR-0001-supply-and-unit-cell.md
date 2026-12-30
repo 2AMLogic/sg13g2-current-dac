@@ -1,6 +1,6 @@
 # DR-0001 · Supply and unit cell
 
-Status: proposed
+Status: RATIFIED
 
 Use a common 1.20 V ±10% rail for the `sg13_lv` NMOS sink array, steering
 drivers and decoder. Budget 800 µm² of drawn **source** gate per 1-LSB unit.
@@ -80,8 +80,10 @@ driver with unequal fanout capacitance. At each decoder rail, process and
 temperature, compare the two interpolated half-drive crossings on each edge.
 The LV worst skew is at sf, 125 °C, 1.08 V. The HV worst is at ss, 125 °C,
 1.32 V. These probes start at the decoder outputs. Clock-to-Q variation,
-inter-group wiring and actual current crossover still enter the 100 ps
-end-to-end gate-skew allocation and the independent 60 dBc SFDR test.
+inter-group wiring are excluded, so these values do not show compliance with
+the 100 ps limit. That is graded on the complete
+[clock-to-gate path](../target-spec.md#1-pins-clock-and-qualification-corners);
+actual current crossover enters the independent 60 dBc SFDR test.
 
 - **LV.** The process specification lists 1.65 V gate-source at 125 °C.
   The LV card sets gate, drain and body SOA thresholds to 1.6 V and documents

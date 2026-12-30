@@ -167,6 +167,25 @@ def _version_tuple(text: str) -> tuple[int, ...]:
     return tuple(parts)
 
 
+def check_pdk(pdk_version: str, pinned_pdk: str | None) -> list[Drift]:
+    """Check the model revision without launching the simulator."""
+    if not pinned_pdk:
+        return []
+    if pdk_version == "unknown":
+        detail = (
+            "this PDK install records no version marker, so the "
+            "models it ships cannot be identified"
+        )
+    elif pdk_version != pinned_pdk:
+        detail = (
+            "different PDK revision — the device models, and therefore "
+            "every measured value, differ from the pinned ones"
+        )
+    else:
+        return []
+    return [Drift(tool="pdk", pinned=pinned_pdk, found=pdk_version, detail=detail)]
+
+
 def check(
     pdk_version: str,
     ngspice_version: str,
@@ -175,30 +194,7 @@ def check(
 ) -> list[Drift]:
     """Compare the resolved toolchain against the pins. Empty list == OK."""
     pins = load_pins() if pins is None else validate_pins(pins)
-    drifts: list[Drift] = []
-
-    pinned_pdk = pins.get("pdk_version")
-    if pinned_pdk:
-        if pdk_version == "unknown":
-            drifts.append(
-                Drift(
-                    tool="pdk",
-                    pinned=pinned_pdk,
-                    found="unknown",
-                    detail="this PDK install records no version marker, so the "
-                    "models it ships cannot be identified",
-                )
-            )
-        elif pdk_version != pinned_pdk:
-            drifts.append(
-                Drift(
-                    tool="pdk",
-                    pinned=pinned_pdk,
-                    found=pdk_version,
-                    detail="different PDK revision — the device models, and therefore "
-                    "every measured value, differ from the pinned ones",
-                )
-            )
+    drifts = check_pdk(pdk_version, pins.get("pdk_version"))
 
     pinned_ngspice = pins.get("ngspice_min_major")
     if pinned_ngspice is not None:

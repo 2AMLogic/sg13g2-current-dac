@@ -1,0 +1,22 @@
+{
+  "name": "SG13G2 model smoke",
+  "netlist": "devices.spice",
+  "netlist_provenance": "schematic (hand-written model-loading fixture)",
+  "claim": "Both LV NMOS branches and both unsalicided poly resistor branches conduct at the applied bias.",
+  "corners": ["mos"],
+  "temperatures_c": [-40, 27, 125],
+  "nominal_supply_v": 1.2,
+  "supply_tolerance": 0.1,
+  "measure": {
+    "imos1_a": "-i(vma)",
+    "imos2_a": "-i(vmb)",
+    "ires1_a": "-i(vra)",
+    "ires2_a": "-i(vrb)"
+  },
+  "checks": {
+    "imos1_a": {"min": 1e-7},
+    "imos2_a": {"min": 1e-7},
+    "ires1_a": {"min": 1e-6},
+    "ires2_a": {"min": 1e-6}
+  }
+}

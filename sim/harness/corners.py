@@ -18,21 +18,10 @@ GENERIC CORE:
   corners actually changes what gets simulated, rather than silently
   simulating typical everywhere no matter what was asked for.
 
-EXTENSION POINT -- corner sections don't generalize across PDKs (a PDK's
-``.lib`` section names for "fast", "slow", or a device family other than MOS
-are PDK-specific), and *which* additional corners matter is block-specific
-(a SAR ADC cares about CDAC capacitor corners; a bandgap cares about
-resistor and BJT corners; plenty of blocks need only the five MOS corners
-as-is). Two ways to extend:
-
-1. Edit the ``sections`` tuple on the built-in :data:`CORNERS` entries if
-   this PDK's model library uses different section names than the
-   ``tt``/``ff``/``ss``/``fs``/``sf`` default (most open PDKs use exactly
-   these names; if not, this is the one edit new to this PDK).
-2. Call :func:`register_corner` (and optionally :func:`register_corner_set`)
-   to add block-specific corners on top -- see
-   ``gf180-sar-adc/sim/harness/corners.py`` for a worked example that adds
-   MiM/MOS-cap-dominated corners for a CDAC-heavy block.
+For SG13G2 the process axis selects mos_tt/ff/ss/fs/sf in cornerMOSlv.lib,
+holding cornerRES.lib at res_typ. The separate tt_mismatch corner enables
+both libraries' typical local-mismatch sections. Register additional
+families and corner sets here as circuit qualification requires them.
 """
 
 from __future__ import annotations
@@ -47,11 +36,8 @@ DEFAULT_TEMPERATURES_C: tuple[float, ...] = (-40.0, 27.0, 125.0)
 DEFAULT_SUPPLY_TOLERANCE: float = 0.10  # +/-10 %
 DEFAULT_NOMINAL_SUPPLY_V: float = 1.2   # draft nominal supply (README target table)
 
-#: Device families in the order their ``.lib`` sections are included in the
-#: generated deck (see runner.compose_deck). The generic core sweeps only
-#: "mos" by default; a block adds families (and per-corner sections for them)
-#: as it needs them.
-FAMILIES: tuple[str, ...] = ("mos",)
+#: Same order as the MOS and resistor libraries in sim/pdk.json.
+FAMILIES: tuple[str, ...] = ("mos", "res")
 
 
 @dataclass(frozen=True)
@@ -64,17 +50,17 @@ class Corner:
     description: str = ""
 
 
-#: The classic five MOS corners. Section names match FAMILIES = ("mos",);
-#: most open PDKs use exactly these strings as their `.lib` section names --
-#: if this PDK's model library uses different ones, edit the tuples below
-#: rather than the surrounding mechanics.
+# Hold resistors typical while sweeping MOS process. Local mismatch uses
+# separate sections in both libraries and is outside the deterministic grid.
 CORNERS: dict[str, Corner] = {
-    "tt": Corner("tt", ("tt",), "typical NMOS / typical PMOS"),
-    "ff": Corner("ff", ("ff",), "fast NMOS / fast PMOS"),
-    "ss": Corner("ss", ("ss",), "slow NMOS / slow PMOS"),
-    "fs": Corner("fs", ("fs",), "fast NMOS / slow PMOS"),
-    "sf": Corner("sf", ("sf",), "slow NMOS / fast PMOS"),
+    name: Corner(name, (f"mos_{name}", "res_typ"))
+    for name in ("tt", "ff", "ss", "fs", "sf")
 }
+CORNERS["tt_mismatch"] = Corner(
+    "tt_mismatch",
+    ("mos_tt_mismatch", "res_typ_mismatch"),
+    "typical with local mismatch",
+)
 
 CORNER_SETS: dict[str, tuple[str, ...]] = {
     # Minimum bar for a quick smoke run. Not a valid evidence matrix on its own.

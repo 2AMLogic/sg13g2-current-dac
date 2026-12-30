@@ -1,5 +1,8 @@
 # sim-harness-core
 
+For this DAC, start with the [SG13G2 model installation, experiments and
+recorded results](../README.md). This guide describes the shared harness.
+
 The generic ~40% of an analog canary's `sim/` harness — PDK resolution, the
 classic five-corner MOS sweep, fragment-based ngspice deck composition, and
 append-only evidence recording. Scaffolded into
