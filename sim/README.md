@@ -72,6 +72,9 @@ python3 -m sim.harness.cli selftest sim/smoke --jobs 4
   among its nine temperature/supply combinations. Each NMOS branch must
   carry at least 0.1 µA and each resistor branch at least 1 µA. Removing either
   device leaves its source measuring zero and fails that branch's check.
+  At 27 °C and 1.20 V, each NMOS carried 35.0901 µA and each resistor
+  454.6802 µA. [Smoke record](smoke/records/20261230-162221-ec0bbda.md) ·
+  [nominal raw log](smoke/corners/20261230-162221-ec0bbda/tt_27c_1.20v.log).
 - **Local mismatch.** The second run selects `mos_tt_mismatch` and
   `res_typ_mismatch` at 27 °C and 1.20 V. It sets the random seed before the
   first reset, reloads the model parameters for each operating point, and

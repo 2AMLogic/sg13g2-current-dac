@@ -1,0 +1,13 @@
+* Frozen netlist snapshot for record 20261230-162221-ec0bbda
+* sha256     : 60a142458d15a615c64dd21a6eaf856fcd7e9540a972793982715206204a8378
+* This is a verbatim copy taken at record time. Do not edit.
+* Identical devices in independent branches expose local mismatch at fixed bias.
+Vma ma 0 {vdd_val/2}
+Vmb mb 0 {vdd_val/2}
+Xma ma ma 0 0 sg13_lv_nmos w=1u l=0.3u
+Xmb mb mb 0 0 sg13_lv_nmos w=1u l=0.3u
+
+Vra ra 0 {vdd_val}
+Vrb rb 0 {vdd_val}
+Xra ra 0 0 rppd w=1u l=10u
+Xrb rb 0 0 rppd w=1u l=10u
