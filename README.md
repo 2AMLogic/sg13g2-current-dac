@@ -12,12 +12,10 @@ It converts a 10-bit digital input word at up to 100 MS/s into a differential ou
 
 ```
 Area (measured, post-layout): not yet measured
-Design stage: spec
+Design stage: schematic-sim
 ```
 
-<!-- The two fields above are correct as they stand for a repo where nothing is
-     built yet, so there is nothing to fill in here — only to keep current. They
-     are a fixed-location summary a chip-level integrator reads without parsing
+<!-- The two fields above are a fixed-location summary a chip-level integrator reads without parsing
      the prose below, so the keys, their spelling, and their order do not change.
 
      Area (measured, post-layout): the as-built area of a DRC-clean,
@@ -31,16 +29,16 @@ Design stage: spec
      — describing what this repo has produced and recorded evidence for, never
      what it is aiming at. One token; not a range, not a hedge, not prose. -->
 
-**Specification phase.** The [registered 6+4 decoder](rtl/README.md)
+The [LSB current cell](design/README.md) has an xschem schematic and
+[fixed-bias compliance and mismatch measurements](sim/unit-cell/README.md). The [registered 6+4 decoder](rtl/README.md)
 has an exhaustive cocotb regression. The [SG13G2 smoke fixture](sim/README.md)
 exercises the MOS and resistor models across process corners and in a seeded
 local-mismatch run. The [supply probes](sim/README.md#dr-0001-supply-probes) record the LV/HV comparison before layout.
-Current-cell schematic, integrated DAC testbench, layout, tape-out and silicon
-measurements are pending.
+Integrated DAC simulation and layout follow unit-cell characterization.
 
 **Design dependencies**
 
-- The [supply and unit-cell decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) selects a 1.2 V `sg13_lv` array. The supply and device family are ratified on [recorded pre-layout probes](sim/supply_probe/records/20261230-203242-27ad8dd.md); unit-cell dimensions remain proposed. Schematic sizing is next. Array layout follows unit-cell mismatch and compliance checks.
+- The [supply and unit-cell decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) selects a 1.2 V `sg13_lv` array. The supply and device family are ratified on [recorded pre-layout probes](sim/supply_probe/records/20261230-203242-27ad8dd.md). The [sized LSB cell](sim/unit-cell/README.md) supplies the unit-level evidence for the proposed impedance and source-spread rows.
 - The macro receives a reference current at its boundary. The system reference generator can use [sg13g2-bandgap](https://github.com/2AMLogic/sg13g2-bandgap) and [sg13g2-opamp](https://github.com/2AMLogic/sg13g2-opamp). Its accuracy and power boundary are defined in the target spec.
 
 ## Built agent-native

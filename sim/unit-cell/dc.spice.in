@@ -1,0 +1,38 @@
+* The full cell is the xschem netlist. Measure current into each output.
+.include ../lsb_cell.spice
+Vsel sel 0 {rail}
+Vother other 0 {rail}
+Von on 0 {rail}
+Vbias vb 0 {vbias}
+Vcas vc 0 {vcas}
+Xcell {steering} vb vc 0 lsb_cell
+
+.control
+set wr_singlescale
+set numdgt=15
+let j = 0
+repeat {points}
+  let other_pin = {rail} - j*{step}
+  alter Vother dc = $&other_pin
+  let k = 0
+  repeat {points}
+    let selected_pin = {rail} - k*{step}
+    alter Vsel dc = $&selected_pin
+    op
+    let const.vsel = v(sel)
+    let const.vother = v(other)
+    let const.isel = -i(vsel)
+    let const.iother = -i(vother)
+    let const.vmid = v(xcell.mid)
+    destroy $curplot
+    tf i(Vsel) Vsel
+    wrdata dc_{selection}.dat const.vsel const.vother const.isel const.iother const.vmid transfer_function
+    set appendwrite
+    destroy $curplot
+    let k = k + 1
+  end
+  let j = j + 1
+end
+quit
+.endc
+.end

@@ -95,6 +95,12 @@ composed decks and raw logs under its experiment directory. Add
 `--no-write` for a disposable run. The [harness guide](harness/README.md)
 describes the evidence format.
 
+## Sized LSB current cell
+
+The [unit-cell fixture and record](unit-cell/README.md) cover the two-pin
+compliance sweep and the source-only and complete-cell local mismatch
+experiments on the reusable xschem schematic.
+
 ## DR-0001 supply probes
 
 The LV/HV comparison behind

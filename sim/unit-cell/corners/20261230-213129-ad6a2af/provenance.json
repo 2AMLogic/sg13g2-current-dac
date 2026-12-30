@@ -1,0 +1,31 @@
+{
+  "fixture": {
+    "commit": "ad6a2af6acb48ae0c43c7e3c9d24fdabb7fd0660",
+    "short": "ad6a2af",
+    "branch": "feature/issue-3",
+    "dirty": false
+  },
+  "input_sha256": {
+    "design/lsb_cell.sch": "923a3507bc0b083df0f31e2c0dac022400c4666552f7ba4a9b70229376142f29",
+    "design/lsb_cell.sym": "2c91a1c08244acf570b33b0ffd7d088dd0369afc2bc5481788336a7f73e03bc8",
+    "sim/unit-cell/run.py": "402ee811e70c594e245af514f3507c5e642abdf22cd56626e10c49a0ab4ff128",
+    "sim/unit-cell/bias.spice.in": "b9fd8d7271a5798f1235d4c3a0ba53a29fd7db3a87b8058dfb3b3e1284118f3c",
+    "sim/unit-cell/dc.spice.in": "167f7e57d19aa37b8fcbb79ae4805ecb52dc7837f38c009e79e9d08e500259c5",
+    "sim/unit-cell/mismatch.spice.in": "478674af8a4b51073dab4a3f92364fc747a1403ff810f94b51270a995734ac9f"
+  },
+  "netlist_sha256": "b9da4aead124c24581079467a10c586c9a292593b46e6a24ddcbc24711bd39c5",
+  "pdk_version": "0.3.0",
+  "pdk_commit": "5cccb161f7492697cfa52eb14dc03beb00bdca9e",
+  "osdi_sha256": {
+    "psp103.osdi": "81630dee2caa8ef17c33c1e55794306dc9ff3fa21d85f98ab87b0ce5c4ec488c",
+    "psp103_nqs.osdi": "6192a5c798cbd08defbdbf97e07c1371343cce2cd099f8ab0a848fb36ce4cd28"
+  },
+  "toolchain_pins": {
+    "pdk_version": "0.3.0",
+    "ngspice_min_major": 47,
+    "python_min": "3.11"
+  },
+  "ngspice": "ngspice-47 : Circuit level simulation program",
+  "python": "3.12.3",
+  "xschem": "XSCHEM V3.4.7"
+}
