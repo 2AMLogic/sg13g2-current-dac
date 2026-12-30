@@ -259,7 +259,7 @@ limits do not change.
 the following synthetic results at zero gradient with the same site order,
 loads and endpoint fits. Set deselected current to zero. Use the planning
 draws above unless specified.
-Run the reference checks with NumPy installed using
+Run the reference checks, with `spec/requirements.txt` installed, using
 `python -m unittest discover -s spec/tests -v`.
 
 - **Systematic current.** With Z_u = 100 MΩ, set m = 1.04 on all 15 binary

@@ -122,6 +122,13 @@ and the PDK's own `psp103.va` compiled with OpenVAF-Reloaded v24.0.1mob
 and `-D__NGSPICE__`. Use the nominal `mos_tt/ss/ff/sf/fs` sections for this
 comparison. [Release][pdk] · [LV corners][lvc] · [HV corners][hvc] · [Model build][build]
 
+That compiler is older than the v24.0.3mob pinned by the
+[simulation recipe](../../sim/README.md). The numbers in this record were
+produced with v24.0.1mob and have not been re-run with v24.0.3mob, so following
+the recipe does not reproduce this setup. The `sim/` records required before
+the supply and impedance rows can be ratified must use the pinned compiler and
+replace these probe values where they differ.
+
 In the DC deck substitute the file paths, corner section and NMOS subcircuit
 (`sg13_lv_nmos` or `sg13_hv_nmos`). Use the dimensions and array rails in
 the comparison table. IU is the current per unit in amperes. The diode-connected

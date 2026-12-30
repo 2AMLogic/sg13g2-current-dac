@@ -65,6 +65,7 @@ def evaluate(
     group_sigma = np.sqrt(0.0055**2 - 0.0050**2)
     failures = 0
     max_drop = 0.0
+    p_peak = 0.0
     for _ in range(DRAWS // BATCH_SIZE):
         errors = site_sigma * site_rng.standard_normal((BATCH_SIZE, FULL_SCALE_CODE))
         if shared_bias:
@@ -76,8 +77,10 @@ def evaluate(
         for trace in (p, -m, p - m):
             inl, dnl = endpoint_errors(trace)
             failed |= (np.abs(inl).max(axis=1) > 0.5) | (np.abs(dnl).max(axis=1) > 0.5)
+            if trace is p:
+                p_peak = max(p_peak, np.abs(inl).max(), np.abs(dnl).max())
         failures += np.count_nonzero(failed)
-    return failures, max_drop
+    return failures, max_drop, p_peak
 
 
 class StaticYieldExamples(unittest.TestCase):
@@ -92,7 +95,7 @@ class StaticYieldExamples(unittest.TestCase):
         p_gain = np.ones(FULL_SCALE_CODE)
         p_gain[(4 <= SITE_GROUPS) & (SITE_GROUPS < 36)] = 0.9994
         p_gain[SITE_GROUPS >= 36] = 1.0006
-        failures, max_drop = evaluate(p_gain=p_gain, resistance=1e9)
+        failures, max_drop, _ = evaluate(p_gain=p_gain, resistance=1e9)
         # Both load lines intersect on the first segment in every draw and code.
         self.assertLess(max_drop, 0.110)
         self.assertAlmostEqual(max_drop, 0.10006, places=5)
@@ -102,6 +105,11 @@ class StaticYieldExamples(unittest.TestCase):
     def test_equal_unit_variance_can_hide_shared_bias_failures(self):
         self.assertEqual(evaluate(shared_bias=True)[0], 1225)
         self.assertEqual(evaluate()[0], 1)
+
+    def test_planning_score_at_zero_gradient(self):
+        failures, _, p_peak = evaluate()
+        self.assertEqual(failures, 1)
+        self.assertAlmostEqual(p_peak, 0.5071, places=4)
 
     def test_planning_budget_depends_on_total_spread(self):
         for sigma, failures in ((0.0060, 5), (0.0065, 26), (0.0075, 156)):
