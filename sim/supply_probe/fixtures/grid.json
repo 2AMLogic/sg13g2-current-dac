@@ -1,0 +1,47 @@
+{
+  "corners": ["tt", "ff", "ss", "fs", "sf"],
+  "temperatures_c": [-40, 27, 125],
+  "families": {
+    "lv": {
+      "nmos": "sg13_lv_nmos", "pmos": "sg13_lv_pmos",
+      "model_lib": "cornerMOSlv.lib",
+      "array_rails_v": [1.08, 1.20, 1.32],
+      "on_gate_drive_v": null,
+      "source_multiplier": 8,
+      "switch_l_um": 0.25,
+      "replica_vb_v": 0.20,
+      "driver_rail_v": null,
+      "driver_l_um": 0.13,
+      "first_stage": "inverter"
+    },
+    "hv": {
+      "nmos": "sg13_hv_nmos", "pmos": "sg13_hv_pmos",
+      "model_lib": "cornerMOShv.lib",
+      "array_rails_v": [2.97, 3.135, 3.30],
+      "on_gate_drive_v": 2.70,
+      "source_multiplier": 18,
+      "switch_l_um": 0.60,
+      "replica_vb_v": 0.35,
+      "driver_rail_v": 2.70,
+      "driver_l_um": 0.60,
+      "first_stage": "latch"
+    }
+  },
+  "dc": {
+    "full_scale_a": [0.0018, 0.0020, 0.0022],
+    "units": 1023,
+    "compliance_window_v": 0.150,
+    "output_step_v": 0.005,
+    "output_points": 31,
+    "bias_setup_below_rail_v": 0.075,
+    "gate_search_v": [0.95, 0.0, -0.0005]
+  },
+  "tran": {
+    "decoder_rails_v": [1.08, 1.20, 1.32],
+    "loads_gp_gn_f": [[5e-14, 6e-14], [6e-14, 5e-14]],
+    "ramp_s": 1e-10,
+    "edge_start_s": [5e-9, 1e-8],
+    "step_s": 1e-11,
+    "stop_s": 1.4e-8
+  }
+}

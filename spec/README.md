@@ -15,4 +15,5 @@ synthetic RC case that passes on the required vectors but exceeds the limit on
 another code change. They do not simulate the DAC.
 The [settling tests](tests/test_settling.py) check the §1 differential output
 error for a synthetic circuit that misses the 9 ns deadline on 448 ↔ 512.
-DR-0001 is proposed. Ratification is recorded against the reviewed PR head.
+DR-0001 ratifies the supply and device family; its unit-cell figures are
+still proposed. Ratification is recorded against the reviewed PR head.

@@ -1,12 +1,19 @@
 # DR-0001 · Supply and unit cell
 
-Status: proposed
+Status: RATIFIED in part. The common 1.20 V ±10% supply and the `sg13_lv`
+device family are ratified. The unit-cell dimensions, area budget and
+impedance figures below remain proposed.
 
-The comparison below reports sizing probes run while drafting. No runnable
-testbench or `sim/` record of them is committed, so the numbers are not yet
-evidence and this decision is not ratified. Ratification needs the probes
-recorded through `sim/harness/` with the toolchain pinned in
-[`sim/README.md`](../../sim/README.md).
+The comparison below is recorded in
+[probe record 20261230-203242-27ad8dd](../../sim/supply_probe/records/20261230-203242-27ad8dd.md):
+4,185 DC points and 90 transient cases per family, none failed or missing,
+with the toolchain pinned in [`sim/README.md`](../../sim/README.md).
+
+**Disposition.** Adopt the LV choice. Every conducting LV stack device keeps
+positive saturation margin across the probe grid, and no LV terminal pair in
+either fixture exceeds its process or model-card figure. The HV candidate
+exceeds model-card thresholds in both fixtures. These are pre-layout probes
+with ideal bias and lumped loads; they do not qualify the implemented DAC.
 
 Use a common 1.20 V ±10% rail for the `sg13_lv` NMOS sink array, steering
 drivers and decoder. Budget 800 µm² of drawn **source** gate per 1-LSB unit.
@@ -106,7 +113,8 @@ actual current crossover enters the independent 60 dBc SFDR test.
   A full-swing 3.3 V driver already exceeds the gate threshold by 0.30 V
   before overshoot. A +10% rail would reach 3.63 V. Even with a 2.70 V
   driver rail, the latch undershoots ground and its PMOS reaches **3.025 V**
-  |V_GS|. The array's static peak |V_GS| is 1.758 V, but an off NMOS with
+  |V_GS|. The array's static peak |V_GS| is 1.758 V. Static |V_SB| also
+  reaches 1.758 V, above the card's 1.6 V threshold. An off NMOS with
   drain at 3.30 V, gate and bulk at ground sees both 3.30 V |V_GD| and
   3.30 V |V_DB|. Treat the HV performance column as a comparison outside
   those SOA thresholds. Reconsidering HV requires a qualified terminal-stress
@@ -116,94 +124,44 @@ actual current crossover enters the independent 60 dBc SFDR test.
 
 ## Reproducing the probes
 
-Use IHP-Open-PDK v0.3.0, commit `5cccb161f7492697cfa52eb14dc03beb00bdca9e`,
-PSP 103.6, LV card revision 200310 and HV revision 210511. Use ngspice 47
-and the PDK's own `psp103.va` compiled with OpenVAF-Reloaded v24.0.1mob
-and `-D__NGSPICE__`. Use the nominal `mos_tt/ss/ff/sf/fs` sections for this
-comparison. [Release][pdk] · [LV corners][lvc] · [HV corners][hvc] · [Model build][build]
+The fixtures are [`sim/supply_probe/fixtures/`](../../sim/supply_probe/fixtures/):
+the grid definition and the DC and transient deck templates, composed by
+[`probe.py`](../../sim/supply_probe/probe.py). Commands are in the
+[simulation recipe](../../sim/README.md#dr-0001-supply-probes). The record uses
+IHP-Open-PDK v0.3.0, commit `5cccb161f7492697cfa52eb14dc03beb00bdca9e`, PSP
+103.6, LV card revision 200310, HV revision 210511, ngspice 47 and
+OpenVAF-Reloaded v24.0.3mob, with the nominal `mos_tt/ss/ff/sf/fs` sections.
+[Release][pdk] · [LV corners][lvc] · [HV corners][hvc] · [Model build][build]
 
-That compiler is older than the v24.0.3mob pinned by the
-[simulation recipe](../../sim/README.md). The numbers in this record were
-produced with v24.0.1mob and have not been re-run with v24.0.3mob, so following
-the recipe does not reproduce this setup. The `sim/` records required before
-the supply and impedance rows can be ratified must use the pinned compiler and
-replace these probe values where they differ.
+**DC method.** The diode-connected cascode replica has its source at 0.20 V
+(LV) or 0.35 V (HV). With OUT at VDD−75 mV, the source gate is swept down from
+0.95 V in 0.5 mV steps and interpolated where the output current equals one
+unit. That bias is held while OUT covers VDD−150 mV to VDD. At each voltage an
+operating point supplies node voltages and PSP `vdss`, `gm` and `gds`, and
+`tf i(Vout) Vout` gives the pin resistance. The search continues to 0 V: the
+solved LV gate bias ranges from 41 to 240 mV (385 to 669 mV for HV). The LV
+low end, at ff and 125 °C, is a constraint for the bias design in #3.
 
-In the DC deck substitute the file paths, corner section and NMOS subcircuit
-(`sg13_lv_nmos` or `sg13_hv_nmos`). Use the dimensions and array rails in
-the comparison table. IU is the current per unit in amperes. The diode-connected
-cascode replica has its source at VB = 0.20 V (LV) or 0.35 V (HV). First
-set OUT to VDD−75 mV and sweep Vg down from 0.95 V in 0.5 mV steps.
-Interpolate the source-gate voltage where −I(Vout) = IU. Hold it fixed while
-sweeping Vout from VDD−150 mV to VDD. At each of the same 31 DC output
-voltages, run ngspice `tf i(Vout) Vout`. The pin impedance in ohms is
-`-1/transfer_function`, using the voltage source's current sign. Compare with
-the adjacent 5 mV sweep secants as a check on numerical convergence.
+**Transient method.** Simultaneous opposite 100 ps ramps drive the first stage
+and 50 and 60 fF loads are exchanged between the gates. Propagation is measured
+from the 50% point of the input ramp. Skew is the difference between the two
+half-drive crossings. Stress is the peak absolute voltage of each terminal pair
+of each transistor over the whole transient.
 
-```spice
-SG13G2 DC unit sizing fixture
-.control
-pre_osdi @OSDI@
-.endc
-.lib @LIB@ @CORNER@
-.temp @TEMP@
-.options num_threads=1 itl1=500 itl2=250 reltol=1e-6 abstol=1e-14 vntol=1e-8
-Vg gate 0 @GATE@
-Irep 0 bias @IU@
-Vb rep 0 @VB@
-Xrep bias bias rep 0 @NMOS@ w=2u l=1u
-X1 mid gate 0 0 @NMOS@ w=10u l=10u m=@M@
-X2 tail bias mid 0 @NMOS@ w=2u l=1u
-X3 out on tail 0 @NMOS@ w=1.2u l=@LSW@
-X4 other 0 tail 0 @NMOS@ w=1.2u l=@LSW@
-Von on 0 @DRIVE@
-Vother other 0 @VDD@
-Vout out 0 @OUT@
-@SWEEP@
-.end
-```
+### Changes from the drafting probes
 
-Read V_DS from the node voltages and `vdss`, `gm`, `gds`, `ide` from the
-underlying PSP instances, e.g. `@n.x1.nsg13_lv_nmos[gm]`. For the gate-bias
-search use reltol 1e−5, abstol 1e−13 A, vntol 1e−7 V. The tighter deck
-settings apply to the output sweep.
+The drafting probes used OpenVAF-Reloaded v24.0.1mob and were not committed.
+The recorded values agree with the draft at the precision quoted above, with
+these differences:
 
-For the transient deck tie NMOS bulks to ground and PMOS bulks to HI.
-Use the plain two-inverter first stage for LV or the cross-coupled first
-stage for HV. The output inverters use W_N/W_P = 2/4 µm. All LV driver
-lengths are 0.13 µm, all HV driver lengths 0.60 µm. Use the same model
-include, OSDI load and temperature as above. Set HI to the decoder rail for
-LV or 2.70 V for HV, and DEC to 1.08, 1.20, 1.32 V in both comparisons.
+| Quantity | Draft | Recorded |
+|---|---:|---:|
+| Largest source g_m/I_D, LV | 33.36 V⁻¹ | 33.35 V⁻¹ |
+| Largest source g_m/I_D, HV | 25.23 V⁻¹ | 25.22 V⁻¹ |
 
-```spice
-Vhi hi 0 @HI@
-Vr r 0 pulse(0 @DEC@ 5n 100p 100p 4.9n 10n)
-Vs s 0 pulse(@DEC@ 0 5n 100p 100p 4.9n 10n)
-.subckt inv q d hi
-Xn q d 0 0 @NMOS@ w=2u l=@L@
-Xp q d hi hi @PMOS@ w=4u l=@L@
-.ends inv
-* LV first stage
-Xa a r hi inv
-Xb b s hi inv
-* For HV replace Xa and Xb with the four lines below
-* Xan a r 0 0 sg13_hv_nmos w=6u l=0.60u
-* Xbn b s 0 0 sg13_hv_nmos w=6u l=0.60u
-* Xap a b hi hi sg13_hv_pmos w=1u l=0.60u
-* Xbp b a hi hi sg13_hv_pmos w=1u l=0.60u
-Xgp gp a hi inv
-Xgn gn b hi inv
-Cp gp 0 @CP@
-Cn gn 0 @CN@
-.options num_threads=1 reltol=1e-5
-.tran 10p 14n
-```
-
-Use a 50% input threshold for propagation delay. For skew, take the absolute
-difference between GP and GN crossing HI/2 after each transition. Record the
-maximum across both edges and both load permutations. For stress, take the
-maximum absolute gate-to-source difference across the individual transistors
-over the entire transient.
+Neither changes a sizing estimate at its quoted precision. The record also
+reports two things the draft did not state: the solved gate-bias range above,
+and HV static |V_SB| of 1.758 V against the card's 1.6 V threshold.
 
 [pdk]: https://github.com/IHP-GmbH/IHP-Open-PDK/releases/tag/v0.3.0
 [proc]: https://github.com/IHP-GmbH/IHP-Open-PDK/blob/5cccb161f7492697cfa52eb14dc03beb00bdca9e/ihp-sg13g2/libs.doc/doc/SG13G2_os_process_spec.pdf

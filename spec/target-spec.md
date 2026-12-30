@@ -15,7 +15,7 @@ cell-sizing estimates are in [DR-0001](decision-records/DR-0001-supply-and-unit-
 |---|---|---|---|---|
 | Resolution & segmentation | 10 bits, 6 unary + 4 binary, two 50 Ω loads | 12 bits | §§1, 3 | RATIFIED |
 | Update rate | 100 MS/s | 200 MS/s | §1 | RATIFIED |
-| Analog / digital supplies | Common 1.20 V ±10%, `sg13_lv` array and decoder | — | §1, DR-0001 | proposed |
+| Analog / digital supplies | Common 1.20 V ±10%, `sg13_lv` array and decoder | — | §1, DR-0001 | RATIFIED |
 | Full-scale current per output | 2.000 mA nominal, 1.8–2.2 mA loaded | — | §1 | RATIFIED |
 | Static linearity | Peak absolute INL and DNL ≤0.5 LSB jointly in ≥99.7% of arrays | ≤0.25 LSB | §§2–3 | RATIFIED |
 | SFDR near 0.45 × f_clk | ≥60 dBc | ≥70 dBc | §4 | RATIFIED |
@@ -24,18 +24,18 @@ cell-sizing estimates are in [DR-0001](decision-records/DR-0001-supply-and-unit-
 | Active power at full scale, 100 MS/s | ≤8.0 mW | — | §5 | proposed |
 | Macro area | ≤1.60 mm² | ≤1.40 mm² | §5 | proposed |
 
-Five rows stay `proposed` until their evidence is recorded in `sim/`:
+Four rows stay `proposed` until their evidence is recorded in `sim/`:
 
 | Proposed row | Evidence needed before ratification |
 |---|---|
-| Analog / digital supplies | Runnable testbench and records for the DR-0001 LV/HV comparison |
 | Unit-cell DC output impedance | Runnable testbench and records of the complete selected unit over PVT |
 | Source gate area & local mismatch | Unit-cell Monte Carlo (§3 step 1) on the sized cell |
 | Active power | A recorded estimate or measurement of switched capacitance (clock tree, decoder, drivers, gates, routing), short-circuit current and bias current |
 | Macro area | A floorplan or layout that supports the unit pitch and periphery |
 
 Ratified rows still apply their test conditions, including the §1 rail values and
-the LV library. Those conditions come from the proposed supply choice. Changing
+the LV library. Those conditions come from the ratified supply choice
+([probe record](../sim/supply_probe/records/20261230-203242-27ad8dd.md)). Changing
 the supply or device family reopens the ratified rows for review. Static
 linearity is scored from the two loaded pin currents (§2).
 

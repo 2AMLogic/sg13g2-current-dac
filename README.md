@@ -34,13 +34,13 @@ Design stage: spec
 **Specification phase.** The [registered 6+4 decoder](rtl/README.md)
 has an exhaustive cocotb regression. The [SG13G2 smoke fixture](sim/README.md)
 exercises the MOS and resistor models across process corners and in a seeded
-local-mismatch run. The decision record contains pre-layout sizing probes.
+local-mismatch run. The [supply probes](sim/README.md#dr-0001-supply-probes) record the LV/HV comparison before layout.
 Current-cell schematic, integrated DAC testbench, layout, tape-out and silicon
 measurements are pending.
 
 **Design dependencies**
 
-- The [supply and unit-cell decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) selects a 1.2 V `sg13_lv` array. That decision is still proposed, pending recorded probes. Schematic sizing follows its ratification. Array layout follows unit-cell mismatch and compliance checks.
+- The [supply and unit-cell decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) selects a 1.2 V `sg13_lv` array. The supply and device family are ratified on [recorded pre-layout probes](sim/supply_probe/records/20261230-203242-27ad8dd.md); unit-cell dimensions remain proposed. Schematic sizing is next. Array layout follows unit-cell mismatch and compliance checks.
 - The macro receives a reference current at its boundary. The system reference generator can use [sg13g2-bandgap](https://github.com/2AMLogic/sg13g2-bandgap) and [sg13g2-opamp](https://github.com/2AMLogic/sg13g2-opamp). Its accuracy and power boundary are defined in the target spec.
 
 ## Built agent-native
@@ -63,7 +63,7 @@ The [supply decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) der
 |---|---|---|---|---|
 | Resolution & segmentation | 10 bits, 6 unary + 4 binary, two 50 Ω loads | 12 bits | §§1, 3 | RATIFIED |
 | Update rate | 100 MS/s | 200 MS/s | §1 | RATIFIED |
-| Analog / digital supplies | Common 1.20 V ±10%, `sg13_lv` array and decoder | — | §1, DR-0001 | proposed |
+| Analog / digital supplies | Common 1.20 V ±10%, `sg13_lv` array and decoder | — | §1, DR-0001 | RATIFIED |
 | Full-scale current per output | 2.000 mA nominal, 1.8–2.2 mA loaded | — | §1 | RATIFIED |
 | Static linearity | Peak absolute INL and DNL ≤0.5 LSB jointly in ≥99.7% of arrays | ≤0.25 LSB | §§2–3 | RATIFIED |
 | SFDR near 0.45 × f_clk | ≥60 dBc | ≥70 dBc | §4 | RATIFIED |
