@@ -14,23 +14,18 @@ def moves(old, new):
     return tuple((new >> i & 1) - (old >> i & 1) for i in range(4))
 
 
-def crossing(tau, ramp=100.0):
-    """50% crossing (ps) of an RC load driven by a linear ramp, for tau >= 72."""
-    return tau * math.log(2 * tau / ramp * math.expm1(ramp / tau))
+def crossing(*taus, ramp=100.0):
+    """50% crossing (ps) of the mean RC response to a linear ramp, by bisection."""
+    def response(t, tau):
+        if t <= ramp:
+            return (t + tau * math.expm1(-t / tau)) / ramp
+        return 1 - tau / ramp * math.expm1(ramp / tau) * math.exp(-t / tau)
 
-
-def crossing_mixed(tau_a, tau_b, ramp=100.0):
-    """50% crossing of the mean of two such responses, found by bisection."""
-    def level(t):
-        return sum(
-            1 - tau / ramp * math.expm1(ramp / tau) * math.exp(-t / tau)
-            for tau in (tau_a, tau_b)
-        ) / 2
-
-    low, high = ramp, 2000.0
+    low, high = 0.0, 2000.0
     for _ in range(60):
         mid = (low + high) / 2
-        low, high = (mid, high) if level(mid) < 0.5 else (low, mid)
+        level = sum(response(mid, tau) for tau in taus) / len(taus)
+        low, high = (mid, high) if level < 0.5 else (low, mid)
     return high
 
 
@@ -39,7 +34,7 @@ def crossing_mixed(tau_a, tau_b, ramp=100.0):
 UNARY = crossing(50.0)
 ALONE = crossing(100.0)
 TOGETHER = ALONE  # no current in the coupling capacitor
-ONE_QUIET = crossing_mixed(100.0, 230.0)
+ONE_QUIET = crossing(100.0, 230.0)
 OPPOSED = crossing(230.0)
 
 
