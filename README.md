@@ -31,16 +31,17 @@ Design stage: spec
      — describing what this repo has produced and recorded evidence for, never
      what it is aiming at. One token; not a range, not a hedge, not prose. -->
 
-The specification is in draft. The [registered 6+4 decoder](rtl/README.md)
+**Specification phase.** The [registered 6+4 decoder](rtl/README.md)
 has an exhaustive cocotb regression. The [SG13G2 smoke fixture](sim/README.md)
 exercises the MOS and resistor models across process corners and in a seeded
-local-mismatch run. Current-cell design and layout follow specification review.
+local-mismatch run. The decision record contains pre-layout sizing probes.
+Current-cell schematic, integrated DAC testbench, layout, tape-out and silicon
+measurements are pending.
 
-**Not being built yet, and what it waits on:**
+**Design dependencies**
 
-- **Current-cell device family and analog supply.** `gf180-current-dac` uses 3.3 V devices while `sky130-current-dac` chose 1.8 V core devices. On SG13G2, `sg13_lv` runs at 1.2 V (tight cascode headroom) while `sg13_hv` runs at 3.3 V (larger minimum channel length and pitch). Issue #1 compares both options against output-impedance and Pelgrom mismatch requirements.
-- **Bias reference and opamp.** Bias generation reuses [`sg13g2-bandgap`](https://github.com/2AMLogic/sg13g2-bandgap) and [`sg13g2-opamp`](https://github.com/2AMLogic/sg13g2-opamp).
-- **Common-centroid array layout.** Waits for unit-cell Monte Carlo spread and output-impedance qualification.
+- The [supply and unit-cell decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) selects a 1.2 V `sg13_lv` array. That decision is still proposed, pending recorded probes. Schematic sizing follows its ratification. Array layout follows unit-cell mismatch and compliance checks.
+- The macro receives a reference current at its boundary. The system reference generator can use [sg13g2-bandgap](https://github.com/2AMLogic/sg13g2-bandgap) and [sg13g2-opamp](https://github.com/2AMLogic/sg13g2-opamp). Its accuracy and power boundary are defined in the target spec.
 
 ## Built agent-native
 
@@ -53,20 +54,23 @@ result. Where the agents hit friction with the open-source tooling — most ofte
 filed as a public issue against the tool itself, so the fix benefits everyone
 using IHP SG13G2, not just this repo.
 
-## Target specification (DRAFT — engineering to ratify, see issue #1)
+## Target specification (issue #1)
 
-| Parameter | Target | Stretch |
-|---|---|---|
-| Resolution & segmentation | 10 bits (`6 bits unary + 4 bits binary`), differential current outputs into 50 Ω | 12 bits |
-| Update rate (`f_clk`) | 100 MS/s across PVT | 200 MS/s |
-| Analog / digital supplies | OPEN. Digital decoder 1.2 V ± 10 % (`sg13_lv`); analog array 1.2 V `sg13_lv` vs 3.3 V `sg13_hv` to be decided in issue #1 | — |
-| Full-scale output current (`I_FS`) | 2.000 mA nominal (`1.8–2.2 mA`) per differential output into 50 Ω | — |
-| Static linearity (`INL` / `DNL`) | ≤ 0.5 LSB in ≥ 99.7 % of mismatch Monte Carlo draws under endpoint fit and fixed-angle gradient model | ≤ 0.25 LSB |
-| Dynamic linearity (`SFDR` near `0.45 × f_clk`) | ≥ 60 dBc across PVT | ≥ 70 dBc |
-| Unit-cell DC output impedance (`Z_u`) | ≥ 26.2 MΩ at worst corner (required so finite-impedance INL stays well below 0.5 LSB across 1023 LSB cells into 50 Ω) | ≥ 40.4 MΩ |
-| Unit-cell gate area & 1σ mismatch | OPEN. Derive from IHP SG13G2 Pelgrom mismatch models so unit current 1σ ≤ 0.50 % at worst corner | — |
-| Active power at full scale, 100 MS/s | OPEN. Sibling budgets ≤ 15 mW (1.8 V sky130) / ≤ 30 mW (3.3 V gf180) | — |
-| Macro area | OPEN. Sibling proposed bound ≤ 0.35 mm² | ≤ 0.22 mm² |
+Section numbers in the test column refer to the [target specification](spec/target-spec.md).
+The [supply decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) derives the unit-cell targets.
+
+| Parameter | Target | Stretch | Test | Status |
+|---|---|---|---|---|
+| Resolution & segmentation | 10 bits, 6 unary + 4 binary, two 50 Ω loads | 12 bits | §§1, 3 | RATIFIED |
+| Update rate | 100 MS/s | 200 MS/s | §1 | RATIFIED |
+| Analog / digital supplies | Common 1.20 V ±10%, `sg13_lv` array and decoder | — | §1, DR-0001 | proposed |
+| Full-scale current per output | 2.000 mA nominal, 1.8–2.2 mA loaded | — | §1 | RATIFIED |
+| Static linearity | Peak absolute INL and DNL ≤0.5 LSB jointly in ≥99.7% of arrays | ≤0.25 LSB | §§2–3 | RATIFIED |
+| SFDR near 0.45 × f_clk | ≥60 dBc | ≥70 dBc | §4 | RATIFIED |
+| Unit-cell DC output impedance | ≥100 MΩ over the compliance window | ≥150 MΩ | §2, DR-0001 | proposed |
+| Source gate area & local mismatch | ≥800 µm² per unit, source current σ/mean ≤0.50% | — | §3, DR-0001 | proposed |
+| Active power at full scale, 100 MS/s | ≤8.0 mW | — | §5 | proposed |
+| Macro area | ≤1.60 mm² | ≤1.40 mm² | §5 | proposed |
 
 Issue #1 takes this target spec through review. A separate EE reviewer and a
 separate market reviewer, neither the author of the PR or of the design, read
