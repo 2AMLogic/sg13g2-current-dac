@@ -416,7 +416,7 @@ def render_record(record_id: str, prov: dict, run: dict, summary: dict,
         f"- PDK: IHP-Open-PDK {prov['pdk']['version']}, commit `{prov['pdk_commit']}`",
         f"- OSDI compiler: {prov['compiler']}; objects "
         + ", ".join(f"`{n}` `{h[:12]}`" for n, h in prov["osdi_sha256"].items()),
-        f"- Simulator: {', '.join(run['engines'])} (from every unit's log banner)",
+        f"- Simulator: {', '.join(run['engines'])} (engine version of every unit, from the report)",
         f"- Fixture revision: `{prov['fixture']['commit']}`"
         + (" (dirty)" if prov["fixture"]["dirty"] else ""),
         f"- Submission: `klt sim` deck list, backend `{run['backend']}`, job `{run['job_id']}`",
@@ -505,6 +505,7 @@ def record(run_dir: Path) -> int:
     rep = json.loads((run_dir / "report.json").read_text())
     cases = dc_cases(grid) + tran_cases(grid)
     logs, engines = {}, set()
+    versions = {u["id"]: u.get("engine_version") for u in rep["units"]}
 
     def read(case_id: str) -> str:
         path = run_dir / "out" / case_id / "stdout.bin"
@@ -512,14 +513,13 @@ def record(run_dir: Path) -> int:
             raise ValueError("no log")
         data = path.read_bytes()
         logs[case_id + ".log"] = data
-        text = data.decode(errors="replace")
-        banner = re.search(r"ngspice-(\d+)", text)
-        if not banner:
-            raise ValueError("no ngspice banner")
-        engines.add(banner.group(0))
-        if int(banner.group(1)) < toolchain.load_pins()["ngspice_min_major"]:
-            raise ValueError(f"{banner.group(0)} is older than the pin")
-        return text
+        # Batch logs carry no banner; the report names each unit's engine.
+        version = versions.get(case_id)
+        major = toolchain.parse_ngspice_major(f"ngspice-{version}")
+        if major is None or major < toolchain.load_pins()["ngspice_min_major"]:
+            raise ValueError(f"ngspice version {version} does not meet the pin")
+        engines.add(f"ngspice-{version}")
+        return data.decode(errors="replace")
 
     dc_rows, tran_rows, failed = reconcile(cases, rep["units"], read, grid)
     requested = {
