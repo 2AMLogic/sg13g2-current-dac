@@ -1,0 +1,37 @@
+SG13G2 complementary driver transient fixture @ID@
+.control
+pre_osdi osdi/psp103.osdi
+pre_osdi osdi/psp103_nqs.osdi
+.endc
+.lib models/@LIB@ @CORNER@
+.temp @TEMP@
+.options num_threads=1 reltol=1e-5
+Vhi hi 0 @HI@
+Vr r 0 pulse(0 @DEC@ 5n 100p 100p 4.9n 10n)
+Vs s 0 pulse(@DEC@ 0 5n 100p 100p 4.9n 10n)
+.subckt inv q d hi
+Xn q d 0 0 @NMOS@ w=2u l=@L@u
+Xp q d hi hi @PMOS@ w=4u l=@L@u
+.ends inv
+@FIRST_STAGE@
+Xgp gp a hi inv
+Xgn gn b hi inv
+Cp gp 0 @CP@
+Cn gn 0 @CN@
+.control
+set numdgt=12
+tran 10p 14n
+meas tran tgp1 when v(gp)=@HALF@ cross=1
+meas tran tgp2 when v(gp)=@HALF@ cross=2
+meas tran tgn1 when v(gn)=@HALF@ cross=1
+meas tran tgn2 when v(gn)=@HALF@ cross=2
+let t1p = tgp1
+let t2p = tgp2
+let t1n = tgn1
+let t2n = tgn2
+echo TIMES
+print t1p t2p t1n t2n
+@STRESS@
+echo DONE
+.endc
+.end

@@ -1,0 +1,48 @@
+SG13G2 DC unit sizing fixture @ID@
+.control
+pre_osdi osdi/psp103.osdi
+pre_osdi osdi/psp103_nqs.osdi
+.endc
+.lib models/@LIB@ @CORNER@
+.temp @TEMP@
+.options num_threads=1 itl1=500 itl2=250 reltol=1e-6 abstol=1e-14 vntol=1e-8
+Vg gate 0 @GATE_START@
+Irep 0 bias @IU@
+Vb rep 0 @VB@
+Xrep bias bias rep 0 @NMOS@ w=2u l=1u
+X1 mid gate 0 0 @NMOS@ w=10u l=10u m=@M@
+X2 tail bias mid 0 @NMOS@ w=2u l=1u
+X3 out on tail 0 @NMOS@ w=1.2u l=@LSW@u
+X4 other 0 tail 0 @NMOS@ w=1.2u l=@LSW@u
+Von on 0 @DRIVE@
+Vother other 0 @VDD@
+Vout out 0 @OUT_SETUP@
+.control
+set numdgt=12
+* gate-bias search uses the looser tolerances of DR-0001
+option reltol=1e-5 abstol=1e-13 vntol=1e-7
+dc Vg @GATE_START@ @GATE_STOP@ @GATE_STEP@
+let err = -i(vout) - @IU@
+meas dc vgx when err=0 cross=1
+let vgs_found = vgx
+echo BIAS
+print vgs_found
+alter Vg dc = $&vgs_found
+option reltol=1e-6 abstol=1e-14 vntol=1e-8
+let const.k = 0
+while const.k < @NPTS@
+  let const.vo = @OUT_LO@ + const.k * @OUT_STEP@
+  alter Vout dc = $&const.vo
+  op
+  echo POINT $&const.k
+  print v(out) v(gate) v(bias) v(rep) v(mid) v(tail) v(on) v(other) i(vout)
+  print @n.x1.n@NMOS@[vdss] @n.x2.n@NMOS@[vdss] @n.x3.n@NMOS@[vdss]
+  print @n.x1.n@NMOS@[gm] @n.x1.n@NMOS@[gds] @n.x1.n@NMOS@[ide]
+  print @n.x2.n@NMOS@[gm] @n.x2.n@NMOS@[gds]
+  tf i(vout) vout
+  print transfer_function
+  let const.k = const.k + 1
+end
+echo DONE
+.endc
+.end
