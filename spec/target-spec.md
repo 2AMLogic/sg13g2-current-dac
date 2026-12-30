@@ -85,9 +85,21 @@ linearity is scored from the two loaded pin currents (§2).
   changing gate's last 50%-rail crossing from that edge. Skew is the latest
   minus the earliest time over all changing gates, rising and falling, in all
   groups. It therefore includes clock distribution, clock-to-Q, decode,
-  routing, driver and complementary differences. Cover both directions of all
-  63 unary carries and 0 ↔ 1023. Ideal simultaneous driver inputs or separate
-  timing-library corners do not satisfy this test.
+  routing, driver and complementary differences. Ideal simultaneous driver
+  inputs or separate timing-library corners do not satisfy this test.
+- **Skew vectors.** At every PVT point simulate both directions of all 63 unary
+  carries, 0 ↔ 1023, and all 240 ordered changes between two different values
+  of the low four bits with the upper six bits held at 31 (codes 496–511).
+  Carries and 0 ↔ 1023 move the four binary controls together. The low-bit
+  changes add the cases where they move in opposite directions, such as
+  1 ↔ 2 (codes 497 ↔ 498), or where some stay quiet.
+- **Coupled nets.** This minimum set does not cover every neighbor combination.
+  After extraction, identify the coupling between nets of the clock-to-gate
+  paths, including unary-to-unary and unary-to-binary pairs. Where a crossing
+  time depends on neighboring transitions, add the legal code changes that give
+  its earliest and latest crossings, or show that the simulated vectors bound
+  them. Record the method and vectors. A dependence left unbounded fails the
+  skew test.
 - Supply, timing, full-scale, impedance, power and SFDR limits are deterministic
   PVT tests (local mismatch disabled). The unit-spread and static-yield rows
   have their own Monte Carlo tests below. Physical dimensions are checked once
