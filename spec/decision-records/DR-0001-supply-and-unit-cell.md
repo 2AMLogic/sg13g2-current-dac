@@ -69,7 +69,8 @@ are 0.463% LV and 0.419% HV. Changing W/L changes inversion level and g_m/I_D,
 so re-evaluate the derivative and run the local models on the implemented
 geometry. The complete cell also includes cascode, switch and local bias
 errors. The [array yield test](../target-spec.md#3-static-yield-experiment)
-uses that complete spread. [LV coefficients][lvm] · [HV coefficients][hvm] ·
+uses the implemented array with this local mismatch and with mismatch in its
+shared bias devices. [LV coefficients][lvm] · [HV coefficients][hvm] ·
 [LV wrapper][lvwrap] · [HV wrapper][hvwrap]
 
 ## Decoder crossing and voltage limits

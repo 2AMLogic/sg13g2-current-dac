@@ -33,9 +33,8 @@ Four rows stay `proposed` until their evidence is recorded in `sim/`:
 
 Ratified rows still apply their test conditions, including the §1 rail values and
 the LV library. Those conditions come from the proposed supply choice. Changing
-the supply or device family reopens the ratified rows for review. Independently
-of the proposed impedance row, the ratified static-linearity row is scored with
-the measured Z_u (§2).
+the supply or device family reopens the ratified rows for review. Static
+linearity is scored from the two loaded pin currents (§2).
 
 ## 1. Pins, clock and qualification corners
 
@@ -93,23 +92,28 @@ the measured Z_u (§2).
 
 ## 2. Endpoint linearity under load
 
-Let N = 1023, k = 0…N and R = 50 Ω. Let S_P and S_M be sums of *unloaded*
-unit currents at zero load drop, steered according to the same die and code.
-For a selected unit with output resistance Z_u, a pin drop R I reduces its
-current by R I / Z_u. Summing the k or N−k conductances gives
+Let N = 1023, k = 0…N and R = 50 Ω. For every die and code, find the
+settled operating point with **both** loads connected. Let d_q = V_DD − V_q
+be the load drop at pin q. Let J_q(k, d_P, d_M) be the total current sunk
+at that pin by this die at those drops. The two load equations are
 
 ```text
-I_P(k) = S_P(k) / (1 + R k / Z_u)
-I_M(k) = S_M(k) / (1 + R (N−k) / Z_u)
-D(k)   = I_P(k) − I_M(k) = (V_M(k) − V_P(k)) / R
+Drops:    d_P = R J_P(k, d_P, d_M), d_M = R J_M(k, d_P, d_M)
+Currents: I_P(k) = d_P / R, I_M(k) = d_M / R
+D(k) = I_P(k) − I_M(k) = (V_M(k) − V_P(k)) / R
 ```
 
-Use the lowest positive incremental resistance dV_pin/dI_pin of **one complete
-selected unit**, including cascode and switch, at the PVT point, over the
-150 mV window on both outputs. Sweep the opposite pin over the same range.
-A zero or negative incremental resistance fails. For unequal characterized
-cells replace count/Z_u with the sum of the selected conductances. Extracted
-DC currents can be scored directly with the two resistors connected.
+Use the loaded circuit directly or solve the two equations using characterized
+I–V responses of the implemented circuit. Use the extracted netlist after
+layout. In a reduced model, evaluate current at the solved pin voltages and
+retain dependence on the other pin, deselected-path leakage, bias coupling and
+routing drops wherever the circuit exhibits them. Solve within the
+characterized voltage range. Compare the reduced-model pin currents and
+endpoint errors against loaded circuit simulations over the qualification
+range, including mismatch draws and limiting codes. Record the model and
+numerical error bounds on each trace's peak INL and DNL. Refine the model or
+score the loaded circuit directly if either bound could change a draw's
+classification. An absent settled solution or unresolved sample fails the draw.
 
 For each rising trace F = I_P, −I_M, D use its own endpoint LSB below.
 The nominal ideal LSBs are about 1.955 µA per leg and 3.910 µA differential.
@@ -121,6 +125,28 @@ INL(k)   = (F(k) − F(0)) / h − k             k = 0…1023
 DNL(k)   = (F(k) − F(k−1)) / h − 1           k = 1…1023
 ```
 
+**Unit impedance.** For the proposed impedance row, measure the minimum
+incremental resistance dV_pin/dI_pin of one complete selected unit, including
+cascode and switch. At each PVT/reference point sweep the selected pin over
+the 150 mV window while stepping the opposite pin over the same window.
+Repeat for both selections. A zero or negative incremental resistance fails
+that check.
+
+**Planning model.** For a fixed linear unit resistance Z_u and negligible
+deselected current, a pin drop R I reduces each selected unit's current by
+R I / Z_u. With S_P and S_M the sums of the zero-drop currents, summing
+the k or N−k conductances gives
+
+```text
+I_P(k) = S_P(k) / (1 + R k / Z_u)
+I_M(k) = S_M(k) / (1 + R (N−k) / Z_u)
+```
+
+Use this model for the budget and synthetic cases below. Substituting the
+minimum measured Z_u from the full sweep can add curvature that cancels a
+signed current error. Qualification uses the load equations above with the
+actual I–V response.
+
 For equal units put a = R/Z_u. The P-leg INL is E(k) = a k(N−k)/(1+a k).
 The other rising leg has INL −E(N−k), and the differential INL is
 [E(k)−E(N−k)]/2. The per-leg half-LSB bound gives
@@ -131,15 +157,16 @@ output. [Origin of the draft floor, Sky130 §6](https://github.com/2AMLogic/sky1
 
 At the 100 MΩ floor the largest per-leg impedance errors are
 0.130783 LSB INL and 0.000511 LSB DNL. The differential INL is 0.0000129 LSB.
-This leaves about 0.369 LSB of per-leg INL for mismatch and gradient. The
-draft 40.4 MΩ stretch is below the new floor. The 150 MΩ stretch reduces
-the per-leg term to 0.0872 LSB. Use the joint test
-below to combine errors with the actual endpoint slope in each draw.
+This leaves about 0.369 LSB of per-leg INL in the planning budget for mismatch
+and gradient. The draft 40.4 MΩ stretch is below the new floor. The 150 MΩ
+stretch reduces the per-leg term to 0.0872 LSB. Use the joint test below to
+combine errors with the actual endpoint slope in each draw.
 
 ## 3. Static yield experiment
 
-1. Hold global process fixed at each grid point. At each reference current
-   measure source-only and complete selected-unit DC current in at least
+1. For the proposed unit-area and spread row, hold global process fixed at
+   each grid point. At each reference current measure source-only and
+   complete selected-unit DC current in at least
    1,000 independent local draws (`mos_<corner>_mismatch`, fixed replica
    biases, both switch selections at the rail and at 150 mV drop). For the
    source-only test, reproduce its nominal terminal voltages and vary only
@@ -148,20 +175,24 @@ below to combine errors with the actual endpoint slope in each draw.
    sample standard deviation divided by the mean. The worst source value must
    meet 0.50%. Inspect the aggregate drawn W × L of the current-setting
    devices per 1-LSB unit. The cascode and switch gates do not count.
-2. At each PVT/reference point also extract, with local mismatch disabled, the
-   zero-load-drop current of every physical site from the implemented netlist
-   (the extracted netlist after layout), in both switch selections:
-   I_nom,j,P and I_nom,j,M. These retain systematic differences between sites
-   and groups, such as ratio, replica or bias-distribution errors. Divide them
-   all by one common number, the mean over the 1,023 active sites and both
-   selections, to give m_j,P and m_j,M. Do not renormalize by group or site.
-   Before an implementation exists, planning calculations use m = 1.
-3. For the array calculation draw 1,023 independent zero-mean Gaussian
-   fractional errors per die. Use σ = max(0.0055, worst measured complete-unit
-   spread at this condition). The 0.55% planning value allows 0.50% source
-   spread plus 0.23% independent local error from the remaining path in
-   quadrature. Common reference gain is shared across the die. Keep the same
-   physical errors through all codes and both outputs, including binary carries.
+2. Obtain the array's nominal response from the implemented circuit with
+   local mismatch disabled. Use the extracted netlist after layout. Preserve
+   nominal differences between sites and selections, including ratio, replica,
+   bias-distribution and routing errors. To set the gradient scale in step 5,
+   measure the zero-drop current I_nom,j,q of every active site j with both
+   pins held at the rail. Use code 1023 for q = P and code 0 for q = M.
+   If expressing site currents as multipliers m_j,q, use one common scale for
+   all sites and selections.
+3. For qualification, sample the implemented array and its on-macro bias
+   network together at each fixed PVT/reference point. Use the pinned PDK
+   local mismatch models and one realization per physical device per die,
+   including input-reference receivers, shared replicas and group bias
+   devices. Let each shared realization affect all units it feeds through
+   the actual bias network. A reduced model must carry the same shared
+   random terms through the affected sites and preserve their responses in
+   both selections. Keep each die's device errors fixed over every code and
+   both outputs. The fixed-replica draws in step 1 characterize the
+   isolated unit. The array draws also sample the shared devices.
 4. Use a 32 × 32 grid with row-major site j = 32r+c and centered coordinates
    (x,y) = (c−15.5,r−15.5) in pitches. Site 495 is the 1-LSB cell and its
    mirror 528 is a dummy. List (j,1023−j) in increasing j from 0 to 511,
@@ -174,41 +205,68 @@ below to combine errors with the actual endpoint slope in each draw.
    projected array width. For θ = 0°, 45°, 90°, 135° and s = −1,+1, use
    g_j = s × 0.0025 (x cos θ + y sin θ) / [15.5 (|cos θ|+|sin θ|)].
    Include a ninth case with g_j = 0. These are design stress assumptions.
-   The paired placement cancels a linear gradient, so these cases do not stress
-   quadratic or thermal gradients.
-   A unit selected to output q ∈ {P, M} contributes
-   I_u m_j,q (1 + ε_j + g_j) to S_q. The paired groups cancel the linear
-   term. For the unpaired LSB, |g_495| ≤ 0.00008065, about 0.000081 per-leg
-   LSB before loading. Record extracted bias gradients and IR drop separately
-   and include them in the post-layout transfer when available.
-6. Score 10,000 whole-die draws per PVT/reference/gradient case with §2.
-   Generate standard normals in row-major active-site order (skip the dummy),
-   using NumPy PCG64 seed 1302, restarting the stream for each condition so
-   that the same random dies see every stress. A draw passes only when **all
-   three traces** meet both absolute peak limits across all their codes.
+   For each code add the fixed current offset g_j I_nom,j,q at site j's
+   selected output q before solving the two loads. Retain the extracted
+   bias gradients and IR drop in the post-layout response as well as the
+   imposed stress. The geometric pairs cancel this linear term for equal
+   nominal currents. For the unpaired LSB, |g_495| ≤ 0.00008065, about
+   0.000081 per-leg LSB before loading. Quadratic and thermal gradients are
+   outside the scope of the imposed stress.
+6. Score 10,000 independent whole-die draws per PVT/reference/gradient case
+   with §2.
+   Record the model, simulator or sampler version, seed and device-to-draw
+   mapping. Reuse the same set of device draws across gradient cases at each
+   PVT/reference point. A draw passes only when **all three traces** meet both
+   absolute peak limits across all their codes.
    A case passes with **at most 20 failed draws**. The one-sided 95% exact
    binomial upper bound on the failure probability is 0.29049% for 20 and
    0.30226% for 21. Compare each case separately with 0.3%. Record counts,
    worst draw, trace, code and both peaks. Keep failed draws in the denominator.
 
-**Worked score.** With equal currents, zero gradient and Z_u = 100 MΩ, normalize
-current by I_u. At k = 511 the P and M currents are 510.869473 and 511.868962.
-At k = 512 they exchange. The differential endpoints are ±1022.477003 and
-h = 1.998977523. The differential INLs at 511 and 512 are +3.27×10⁻⁸ and
+**Worked planning score.** With equal currents, zero gradient and Z_u = 100 MΩ,
+normalize current by I_u. At k = 511 the P and M currents are 510.869473 and
+511.868962. At k = 512 they exchange. The differential endpoints are
+±1022.477003 and h = 1.998977523. The differential INLs at 511 and 512 are +3.27×10⁻⁸ and
 −3.27×10⁻⁸ LSB, so DNL(512) is −6.54×10⁻⁸ LSB. The largest absolute errors
 on any trace anywhere in this draw are 0.130783 INL and 0.000511 DNL. It passes.
 A draw with 0.49 LSB peak INL but 0.51 LSB peak DNL on M fails once.
 
-As a budget check, applying steps 3–6 with m = 1 at the assumed floors of 100 MΩ and
-0.55% gave one failed die in 10,000 in each of the nine gradient cases.
-The largest peak across those draws was 0.5071 LSB on P. This calculation
-checks the allocation. Qualification needs the PVT-specific inputs from steps 1 and 2.
+**Planning budget.** With I_u = 2.000 mA / 1023, use zero-drop current
+I_u m_j,q (1 + ε_j + g_j) and the fixed linear load model in §2. Use
+independent Gaussian site errors ε_j with σ = 0.0055, shared across the two
+selections of each site. The 0.55% allocation combines 0.50% source spread
+and 0.23% remaining independent local error in quadrature. Generate standard
+normals with NumPy PCG64 seed 1302, in row-major active-site order within each
+die, skipping the dummy. Restart the stream for each gradient. With m = 1
+and Z_u = 100 MΩ, this gives one failed die in 10,000 in each of the nine
+gradient cases and a largest peak of 0.5071 LSB on P.
 
-**Scorer regression.** Set m = 1.04 on the 15 binary-weighted units and 1 on
-the unary units (both selections), use Z_u = 100 MΩ, zero gradient and zero
-random error. The P-leg DNL at code 16 must be −0.60004 LSB, so the case
-fails. With σ = 0.0055 and seed 1302 all 10,000 draws must fail. A scorer that
-passes either case has discarded the systematic error.
+**Scorer regressions.** Before using a scorer for qualification, reproduce
+the following synthetic results at zero gradient with the same site order,
+loads and endpoint fits. Set deselected current to zero. Use the planning
+draws above unless specified.
+Run the reference checks with NumPy installed using
+`python -m unittest discover -s spec/tests -v`.
+
+- **Systematic current.** With Z_u = 100 MΩ, set m = 1.04 on all 15 binary
+  units and m = 1 on the unary units in both selections. With zero random
+  error, P-leg DNL at code 16 is −0.60004 LSB. With random error, all 10,000
+  dies fail.
+- **Loaded I–V.** In P selection set m = 0.9994 on the first 32 unary
+  groups and 1.0006 on the other 31. All binary and M-selection m values
+  are 1. Give every selected unit a continuous I–V response with
+  dI/dd = −1/(1 GΩ) through 110 mV of pin drop d and −1/(100 MΩ) beyond
+  110 mV, starting at its perturbed zero-drop current. The largest solved
+  drop is about 100.06 mV and **194** dies fail. The shortcut using 100 MΩ
+  everywhere gives **2** failures.
+- **Shared bias.** With m = 1 and Z_u = 100 MΩ, give each unary unit a
+  0.50% independent Gaussian term plus an independent group term with
+  σ = √(0.0055² − 0.0050²). Draw the group term once per die for each of
+  the 63 unary groups, in decoder order, with a second NumPy PCG64 stream
+  seeded at 1303. Binary units keep their 0.55% independent errors. Use the
+  same site and group errors in both selections. **1,225** dies fail.
+  Assigning the same total variance independently to each unit gives
+  **1** failure.
 
 ## 4. In-band SFDR
 
