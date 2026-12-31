@@ -9,6 +9,7 @@ pre_osdi osdi/psp103_nqs.osdi
 * Start the solver near the operating point; without it a draw can converge far outside the rails.
 .nodeset v(iref)=0.5 v(vb)=0.15
 .include lsb_cell_nominal.spice
+@RECEIVER_MODEL@
 .include bias_network_mismatch.spice
 Vdd vdd 0 @RAIL@
 Iref 0 iref @IREF@u

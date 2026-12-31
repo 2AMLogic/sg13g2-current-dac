@@ -59,6 +59,7 @@ FIXED_RECORD = ROOT / "sim/unit-cell/corners/20261230-213129-ad6a2af"
 SUPERSEDED_RECORD = "20261231-040434-cb73ce5"
 BIAS_SUBCKT = ".subckt bias_network IREF VBIAS VDD VSS"
 NETLISTS = ("lsb_cell.spice", "bias_network.spice", "bias_network_mismatch.spice")
+MEAN_WRAPPER = "receiver_mean.spice"
 # Footprint assumptions, µm and µm².
 FOLLOWER_TAIL_UM2 = 33 * 12
 ROUTING_FRACTION = 0.20
@@ -94,7 +95,7 @@ def nominal_cell(text):
     return "\n".join([lines[0].replace("lsb_cell", "lsb_cell_nominal"), *devices, ".ends", ""])
 
 
-def mismatch_network(text):
+def mismatch_network(text, receiver_model="physical"):
     """Expand parallel receiver copies so each PDK wrapper draws its own W and L."""
     lines = body(text)
     if lines[0] != BIAS_SUBCKT or lines[-1] != ".ends":
@@ -109,10 +110,31 @@ def mismatch_network(text):
             raise ValueError(f"invalid multiplicity: {line}")
         if count == 1:
             out.append(line)
+        elif receiver_model == "mean":
+            if device[4] != "sg13_lv_nmos":
+                raise ValueError(f"expected an SG13G2 LV NMOS receiver: {line}")
+            device[4] = "sg13_lv_nmos_mean"
+            out.append(" ".join([name, *device, multiplicity]))
         else:
             pins_and_params = " ".join(device)
             out.extend(f"{name}_{i} {pins_and_params} m=1" for i in range(1, count + 1))
     return "\n".join([*out, ".ends", ""])
+
+
+def receiver_mean_wrapper(model_text):
+    """Use the distribution of the mean of independent W and L draws."""
+    wrapper = re.search(r"(?ms)^\.subckt sg13_lv_nmos .*?^\.ends\b[^\n]*", model_text)
+    if not wrapper:
+        raise ValueError("SG13G2 mismatch NMOS wrapper is missing")
+    text = wrapper[0].replace(".subckt sg13_lv_nmos ", ".subckt sg13_lv_nmos_mean ", 1)
+    text = text.replace(".include sg13g2_moslv_parm.lib", ".include models/sg13g2_moslv_parm.lib")
+    for axis in ("dw", "dl"):
+        coefficient = f"sg13g2_lv_nmos_{axis}_mm"
+        text, count = re.subn(rf"(agauss\(\w+, ){coefficient},",
+                              rf"\g<1>{coefficient}/sqrt(m),", text)
+        if not count:
+            raise ValueError(f"SG13G2 mismatch coefficient {coefficient} is missing")
+    return text + "\n"
 
 
 def open_loop_network(text):
@@ -150,7 +172,7 @@ def fill(template, values):
     return template
 
 
-def render(work, pdk):
+def render(work, pdk, receiver_model="physical"):
     ngspice = pdk.model_lib.parent.parent
     shutil.copytree(ngspice / "models", work / "models")
     (work / "osdi").mkdir()
@@ -161,7 +183,10 @@ def render(work, pdk):
     if body(cell) != body((FIXED_RECORD / "lsb_cell.spice").read_text()):
         raise ValueError("cell netlist differs from the fixed-bias comparison record")
     (work / "lsb_cell_nominal.spice").write_text(nominal_cell(cell))
-    (work / "bias_network_mismatch.spice").write_text(mismatch_network(network))
+    (work / "bias_network_mismatch.spice").write_text(mismatch_network(network, receiver_model))
+    if receiver_model == "mean":
+        model = ngspice / "models/sg13g2_moslv_mod_mismatch.lib"
+        (work / MEAN_WRAPPER).write_text(receiver_mean_wrapper(model.read_text()))
     (work / "bias_network_open.spice").write_text(open_loop_network(network))
     templates = {kind: (HERE / f"{kind}.spice.in").read_text() for kind in KINDS}
     decks = []
@@ -171,7 +196,8 @@ def render(work, pdk):
             name = f"{kind}-{case_id(case)}"
             values = dict(ID=name, CORNER=corner, TEMP=temp, RAIL=rail, IREF=ref,
                           POINTS=len(DROPS), STEP=DROPS[1], LOW=round(rail - DROPS[-1], 6),
-                          SEED=SEED_BASE + index, DRAWS=DRAWS, UNITS=UNITS, SRC_M=9 * UNITS)
+                          SEED=SEED_BASE + index, DRAWS=DRAWS, UNITS=UNITS, SRC_M=9 * UNITS,
+                          RECEIVER_MODEL=(f".include {MEAN_WRAPPER}" if receiver_model == "mean" else ""))
             (work / f"{name}.spice").write_text(fill(templates[kind], values))
             decks.append({"id": name, "deck": f"{name}.spice", "outputs": list(outputs),
                           "timeout_s": 900})
@@ -381,8 +407,9 @@ def record(work, git, provenance):
     report_data = json.loads((work / "report.json").read_text())
     check_units(report_data, out)
     network = (work / "bias_network.spice").read_text()
-    if (work / "bias_network_mismatch.spice").read_text() != mismatch_network(network):
-        raise ValueError("mismatch netlist differs from the expanded bias network")
+    receiver_model = provenance["receiver_model"]
+    if (work / "bias_network_mismatch.spice").read_text() != mismatch_network(network, receiver_model):
+        raise ValueError("mismatch netlist differs from the rendered bias network")
     results, dc, draws, stats, loops = analyse(out)
     size = footprint(network)
 
@@ -437,8 +464,8 @@ def record(work, git, provenance):
         f"Fixture revision `{git['commit']}`" + (" (dirty)" if git["dirty"] else "") + ". "
         "Schematic level, no extracted parasitics. VBIAS and VCAS come from "
         "`bias_network` in every measurement.", "",
-        f"Supersedes [{SUPERSEDED_RECORD}]({SUPERSEDED_RECORD}.md). The mismatch deck now "
-        "samples each physical receiver device independently.", "",
+        f"Supersedes [{SUPERSEDED_RECORD}]({SUPERSEDED_RECORD}.md). The updated mismatch "
+        "experiment accounts for independent receiver-device variation.", "",
         "## Coverage", "",
         "| Experiment | Requested | Completed |", "|---|---:|---:|",
         f"| Process/temperature/supply/reference cases | {len(cases())} | {len(results)} |",
@@ -465,8 +492,11 @@ def record(work, git, provenance):
         f"opposite pin at {low_r[f'{q_r}_min_r_other_v']:.3f} V. Nonpositive or unresolved "
         f"slopes: {unresolved}. Per-case minima and limiting pins are in `results.csv`.", "",
         "## Shared mismatch", "",
-        "The observed cell is nominal. The bias network samples 144 sources and 16 "
-        "cascodes as individual receiver devices alongside the follower and tail. σ/mean of the "
+        ("The observed cell is nominal. The bias network samples 144 sources and 16 "
+         "cascodes individually alongside the follower and tail. " if receiver_model == "physical" else
+         "The observed cell is nominal. The receiver uses the distribution of the group mean "
+         "for independent source and cascode variations. See the [fixture](../README.md) "
+         "for the model and validation. ") + "σ/mean of the "
         f"induced unit current ranges from **{min(spread):.5f}%** to **{max(spread):.5f}%** "
         f"(worst at {where(worst_spread[:4])}, {worst_spread[4]} selected, "
         f"{worst_spread[5]*1000:g} mV drop, seed {worst_spread[6]}). This term is common to "
@@ -523,6 +553,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--backend", default="batch", choices=("batch", "local-parallel"))
+    parser.add_argument("--receiver-model", default="physical", choices=("physical", "mean"),
+                        help="receiver mismatch model (default: individual physical devices)")
     parser.add_argument("--record-only", type=Path, metavar="WORKDIR",
                         help="record a finished run without simulating again")
     args = parser.parse_args()
@@ -539,13 +571,15 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="run-", dir=build))
     print(f"Simulation workspace {work}", flush=True)
     git = report.git_provenance(ROOT)
-    render(work, pdk)
+    render(work, pdk, args.receiver_model)
     inputs = [*sorted((ROOT / "design").glob("*.s[cy][hm]")), Path(__file__).resolve(),
               *sorted(HERE.glob("*.spice.in"))]
     provenance = dict(
         fixture=git,
+        receiver_model=args.receiver_model,
         input_sha256={str(p.relative_to(ROOT)): sha256(p) for p in inputs},
-        netlist_sha256={name: sha256(work / name) for name in NETLISTS},
+        netlist_sha256={name: sha256(work / name) for name in
+                        (*NETLISTS, MEAN_WRAPPER) if (work / name).is_file()},
         pdk_version=pdk.version,
         pdk_commit=subprocess.check_output(["git", "-C", str(pdk.path), "rev-parse", "HEAD"],
                                            text=True).strip(),
