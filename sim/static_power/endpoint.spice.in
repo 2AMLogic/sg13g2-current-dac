@@ -1,0 +1,49 @@
+* Static endpoint {selection}: mos_{corner}, {temp} C, {rail} V, {ref} uA
+.control
+set num_threads=1
+pre_osdi tech/osdi/psp103.osdi
+pre_osdi tech/osdi/psp103_nqs.osdi
+.endc
+.lib tech/models/cornerMOSlv.lib mos_{corner}
+.temp {temp}
+.options klu reltol=1e-7 abstol=1e-15 vntol=1e-9 itl1=500 itl2=250
+.include bias.spice
+.include lsb_cell.spice
+
+Vdd vdd 0 {rail}
+Vfol vdd follower 0
+Iref 0 iref {ref}u
+* Split the reference three ways at the same voltage.
+Vrx iref receiver 0
+Vfg iref follower_gate 0
+Vgc iref cascode_gates 0
+Xbias receiver vb follower_gate follower 0 bias_network_open
+Vgb vb source_gates 0
+* One physical cell supplies the terminal voltages. Mirror its signed bias
+* gate currents for the other identical cells at this endpoint.
+Fcas iref 0 Vgc {extra}
+Fsrc vb 0 Vgb {extra}
+
+Vp vdd rp_top 0
+Rp rp_top p {r_unit}
+Vm vdd rm_top 0
+Rm rm_top m {r_unit}
+Vgp gp 0 {gp}
+Vgm gm 0 {gm}
+{cells}
+
+.control
+set wr_singlescale
+set numdgt=15
+op
+let p_a = {units}*i(vp)
+let m_a = {units}*i(vm)
+let vbias_a = {units}*i(vgb)
+let vcas_a = {units}*i(vgc)
+let gp_a = -{units}*i(vgp)
+let gm_a = -{units}*i(vgm)
+wrdata point.dat v(p) v(m) v(vb) v(iref) p_a m_a i(vfol) i(vrx) i(vfg) vbias_a vcas_a gp_a gm_a
+echo DONE
+quit
+.endc
+.end
