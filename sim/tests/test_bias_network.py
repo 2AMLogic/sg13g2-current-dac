@@ -145,6 +145,34 @@ class BiasNetworkTest(unittest.TestCase):
         self.assertIn("\n.include bias_network_mismatch.spice\n", template)
         self.assertIn("\nXbias iref vb vdd 0 bias_network_mismatch\n", template)
 
+        averaged = bias.mismatch_network(network, "mean").splitlines()
+        self.assertEqual(averaged, [
+            expanded[0],
+            f"XMCAS {cascode.replace('sg13_lv_nmos', 'sg13_lv_nmos_mean')} m=16",
+            f"XMSRC {source.replace('sg13_lv_nmos', 'sg13_lv_nmos_mean')} m=144",
+            follower, tail, ".ends",
+        ])
+
+    def test_receiver_mean_model_scales_only_dimension_spread(self):
+        source = (
+            ".subckt sg13_lv_nmos d g s b\n"
+            ".include sg13g2_moslv_parm.lib\n"
+            "+ w='agauss(w, sg13g2_lv_nmos_dw_mm, 1)'\n"
+            "+ l='agauss(l, sg13g2_lv_nmos_dl_mm, 1)'\n"
+            "+ delvto='agauss(0, sg13g2_lv_nmos_delvto_mm/sqrt(m*l*w*1e12), 1)'\n"
+            "+ factuo='agauss(1, sg13g2_lv_nmos_factuo_mm/sqrt(m*l*w*1e12), 1)'\n"
+            ".ends\n"
+        )
+        expected = (
+            source.replace(".subckt sg13_lv_nmos ", ".subckt sg13_lv_nmos_mean ")
+            .replace(".include ", ".include models/")
+            .replace("_dw_mm,", "_dw_mm/sqrt(m),")
+            .replace("_dl_mm,", "_dl_mm/sqrt(m),")
+        )
+        self.assertEqual(bias.receiver_mean_wrapper(source), expected)
+        with self.assertRaisesRegex(ValueError, "mismatch coefficient"):
+            bias.receiver_mean_wrapper(source.replace("_dw_mm", "_different_dw_mm"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -96,7 +96,7 @@ def nominal_cell(text):
 
 
 def mismatch_network(text, receiver_model="physical"):
-    """Expand parallel receiver copies so each PDK wrapper draws its own W and L."""
+    """Use separate physical devices or the distribution of their group mean."""
     lines = body(text)
     if lines[0] != BIAS_SUBCKT or lines[-1] != ".ends":
         raise ValueError("unexpected bias network export")
@@ -273,9 +273,9 @@ def loop_margin(path):
     raise ValueError(f"{path}: loop gain never crosses unity")
 
 
-def check_units(report_data, out):
+def check_units(report_data, out, kinds=KINDS):
     """Every requested deck completed exactly once, with all of its outputs."""
-    wanted = {f"{kind}-{case_id(case)}": kind for case in cases() for kind in KINDS}
+    wanted = {f"{kind}-{case_id(case)}": kind for case in cases() for kind in kinds}
     units = report_data["units"]
     ids = [unit["id"] for unit in units]
     if sorted(ids) != sorted(wanted):
@@ -299,7 +299,7 @@ def check_units(report_data, out):
                         done = True
         if not done:
             raise ValueError(f"{unit['id']}: deck did not finish")
-        for name in KINDS[wanted[unit["id"]]]:
+        for name in kinds[wanted[unit["id"]]]:
             if not (directory / name).is_file():
                 raise ValueError(f"{unit['id']}: missing {name}")
         major = toolchain.parse_ngspice_major(f"ngspice-{unit['engine_version']}")
@@ -351,11 +351,28 @@ def table(path, header, rows):
         writer.writerows(rows)
 
 
+def mismatch_tables(out):
+    draws, stats = [], []
+    for index, case in enumerate(cases()):
+        name = case_id(case)
+        series = {state: [] for state in STATES}
+        seed = SEED_BASE + index
+        for draw, selection, drop, vbias, vcas, current in draw_points(out / f"mismatch-{name}", case[2]):
+            draws.append((*case, seed, draw, selection, drop, vbias, vcas, current))
+            series[selection, drop].append(current)
+        for (selection, drop), values in series.items():
+            avg, sd = mean(values), stdev(values)
+            if sd <= 0:
+                raise ValueError(f"mismatch-{name}: no variation in {selection}, {drop}")
+            stats.append((*case, selection, drop, seed, len(values), avg, sd, 100 * sd / avg))
+    return draws, stats
+
+
 def analyse(out):
     """Parse every unit into the record's tables. Raises on any invalid measurement."""
     fixed = fixed_bias_currents()
-    results, dc, draws, stats, loops = [], [], [], [], []
-    for index, case in enumerate(cases()):
+    results, dc, loops = [], [], []
+    for case in cases():
         rail, ref = case[2], case[3]
         name = case_id(case)
         directory = out / f"dc-{name}"
@@ -379,21 +396,12 @@ def analyse(out):
                 f"{q}_min_r_ohm": worst[0], f"{q}_min_r_selected_v": worst[1],
                 f"{q}_min_r_other_v": worst[2]})
         results.append(row)
-        series = {state: [] for state in STATES}
-        seed = SEED_BASE + index
-        for draw, q, drop, vb, vc, current in draw_points(out / f"mismatch-{name}", rail):
-            draws.append((*case, seed, draw, q, drop, vb, vc, current))
-            series[q, drop].append(current)
-        for (q, drop), values in series.items():
-            avg, sd = mean(values), stdev(values)
-            if sd <= 0:
-                raise ValueError(f"mismatch-{name}: no variation in {q}, {drop}")
-            stats.append((*case, q, drop, seed, len(values), avg, sd, 100 * sd / avg))
         directory = out / f"stability-{name}"
         (gates,) = numeric_rows(directory / "gates.dat", 3)
         for cpin in CPINS_PF:
             gain, unity, margin = loop_margin(directory / f"ac_{cpin}p.dat")
             loops.append((*case, cpin, gain, unity, margin, gates[1], gates[2]))
+    draws, stats = mismatch_tables(out)
     return results, dc, draws, stats, loops
 
 
@@ -435,7 +443,9 @@ def record(work, git, provenance):
     with tarfile.open(bundle / "decks.tar.gz", "w:gz") as decks, \
             tarfile.open(bundle / "logs.tar.gz", "w:gz") as logs:
         for path in sorted(work.glob("*.spice")):
-            decks.add(path, arcname=path.name)
+            if path.name != MEAN_WRAPPER:
+                # The pinned PDK supplies the wrapper source. The bundle hashes its generated copy.
+                decks.add(path, arcname=path.name)
         for unit in sorted(report_data["units"], key=lambda unit: unit["id"]):
             for name in SIM_STREAMS:
                 logs.add(out / unit["id"] / name, arcname=f"{unit['id']}/{name}")
