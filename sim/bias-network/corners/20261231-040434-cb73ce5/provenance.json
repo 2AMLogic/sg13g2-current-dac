@@ -1,0 +1,45 @@
+{
+  "fixture": {
+    "commit": "cb73ce58b60b8cacb265debd8a7864774c2e0fcb",
+    "short": "cb73ce5",
+    "branch": "feature/issue-13",
+    "dirty": false
+  },
+  "input_sha256": {
+    "design/bias_network.sch": "c41baee352e400b9599f40f03be7fdc311c0527ef39868c151c8a9e25b038371",
+    "design/bias_network.sym": "121fd3f55f28b4357cf1df879639e0785f91c05ad558ac72f958a8742f567bc7",
+    "design/lsb_cell.sch": "923a3507bc0b083df0f31e2c0dac022400c4666552f7ba4a9b70229376142f29",
+    "design/lsb_cell.sym": "2c91a1c08244acf570b33b0ffd7d088dd0369afc2bc5481788336a7f73e03bc8",
+    "sim/bias-network/run.py": "2d12d3d1904cba4759dabea03f1ed3cd5861b46bcfc90f72433e67f7a904b686",
+    "sim/bias-network/dc.spice.in": "ad9596bff285910063eaf666349a81f9d9278e94c64d56f876182bc884100130",
+    "sim/bias-network/mismatch.spice.in": "841249ea4480e5063551fcbdcbad5c239fb1b983e305c216c8a1d61659f8c920",
+    "sim/bias-network/stability.spice.in": "3603fc9fa6bd987a3e19d31e732e1ec27bd1dc7b57507804654084b1d1814f17"
+  },
+  "netlist_sha256": {
+    "lsb_cell.spice": "814968bdbeb233664d20839cacd282621fa6e2a03898221d9807816b618ed653",
+    "bias_network.spice": "bdd6d29d8d896dd90a94230ea90027836a8fac5e1f467aa606cfa5c1ee459fc8"
+  },
+  "pdk_version": "0.3.0",
+  "pdk_commit": "5cccb161f7492697cfa52eb14dc03beb00bdca9e",
+  "osdi_sha256": {
+    "psp103.osdi": "81630dee2caa8ef17c33c1e55794306dc9ff3fa21d85f98ab87b0ce5c4ec488c",
+    "psp103_nqs.osdi": "6192a5c798cbd08defbdbf97e07c1371343cce2cd099f8ab0a848fb36ce4cd28"
+  },
+  "toolchain_pins": {
+    "pdk_version": "0.3.0",
+    "ngspice_min_major": 47,
+    "python_min": "3.11"
+  },
+  "python": "3.12.3",
+  "engines": [
+    "47"
+  ],
+  "klt": "0.10.9",
+  "job_ids": [
+    "klt-sim-36f2cd4e2c92",
+    "klt-sim-a6763e08ba89",
+    "klt-sim-9b1b2dc6339a",
+    "klt-sim-4966d6814b89",
+    "klt-sim-506cad3dfe0f"
+  ]
+}

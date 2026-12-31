@@ -30,7 +30,9 @@ Design stage: schematic-sim
      what it is aiming at. One token; not a range, not a hedge, not prose. -->
 
 The [LSB current cell](design/README.md) has an xschem schematic and
-[fixed-bias compliance and mismatch measurements](sim/unit-cell/README.md). The [registered 6+4 decoder](rtl/README.md)
+[fixed-bias compliance and mismatch measurements](sim/unit-cell/README.md), the comparison
+for the on-macro [reference receiver and bias network](design/README.md#reference-receiver-and-bias-network),
+which has its own [characterization record](sim/bias-network/records/20261231-040434-cb73ce5.md). The [registered 6+4 decoder](rtl/README.md)
 has an exhaustive cocotb regression. The [SG13G2 smoke fixture](sim/README.md)
 exercises the MOS and resistor models across process corners and in a seeded
 local-mismatch run. The [supply probes](sim/README.md#dr-0001-supply-probes) record the LV/HV comparison before layout.
