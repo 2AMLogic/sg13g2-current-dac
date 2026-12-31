@@ -344,7 +344,7 @@ def record(work, git, provenance):
     remote = report_data["environment"].get("remote") or {}
     provenance = dict(provenance, engines=sorted({u["engine_version"] for u in report_data["units"]}),
                       klt=report_data["environment"].get("klt_version"),
-                      job_ids=remote.get("job_ids") or [remote.get("job_id")])
+                      job_ids=[s["job_id"] for s in remote.get("shards", [])])
     (bundle / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
     for name in ("lsb_cell", "bias_network"):
         shutil.copy(work / f"{name}.spice", bundle / f"{name}.spice")
