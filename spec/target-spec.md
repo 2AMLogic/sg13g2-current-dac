@@ -36,7 +36,7 @@ Two rows stay `proposed`:
 
 | Proposed row | Evidence needed before ratification |
 |---|---|
-| Active power | A recorded estimate or measurement of switched capacitance (clock tree, decoder, drivers, gates, routing), short-circuit current and bias current |
+| Active power | Switched capacitance (clock tree, decoder, drivers, gates, routing), short-circuit current and leakage of the implemented periphery. [Endpoint bias and leakage estimate](../sim/static_power/README.md) |
 | Macro area | More margin or a more complete layout than the [floorplan estimate](../layout/README.md): 1.570 mm², see [DR-0002](decision-records/DR-0002-unit-targets-and-macro-area.md#macro-area) |
 
 Ratified rows still apply their test conditions, including the §1 rail values and
@@ -408,10 +408,15 @@ endpoint, alternating 0/1023 every clock, and the §4 sine, at every §1 point.
 At 1.32 V the current path costs up to 2.904 mW. Allow 1.80 mW for local
 bias and leakage, 0.043 mW at the reference pin and 2.614 mW for switching
 (15 pF effective switched capacitance × 1.32² V² × 100 MHz). The remaining
-0.639 mW is margin in the 8.0 mW target. The 15 pF and 1.80 mW figures are
-unverified assumptions with no derivation or simulation behind them. The 15 pF
-is meant to cover short-circuit current as well. The power row stays proposed
-until both are recorded in `sim/`.
+0.639 mW is margin in the 8.0 mW target. The [settled-endpoint estimate](../sim/static_power/README.md)
+charges at most 0.01138 mW to local bias and leakage (+1.78862 mW headroom).
+It includes the loaded follower, switch-gate leakage and a mapped decoder.
+The reference pin supplies the receiver and peaks separately at 0.02083 mW.
+Both pull-ups include their deselected current. Most decoder PVT points use
+Liberty proxies, and clock-buffer and driver internal leakage still need an
+implemented circuit. The 15 pF assumption also stands in for short-circuit
+loss. Switched capacitance and short-circuit current still need evidence over
+the clocked waveforms, so active power stays proposed.
 
 **Area.** Measure width × height of the final DRC-clean, LVS-matched hard
 macro boundary. Include active and dummy units, matching space, taps, guards,
