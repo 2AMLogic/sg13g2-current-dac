@@ -46,5 +46,5 @@ VBIAS gate leakage do not come out of the reference.
 
 The reference source must comply up to the VCAS voltage. Capacitance on IREF
 affects the loop's phase margin. See the
-[characterization record](../sim/bias-network/records/20261231-040434-cb73ce5.md) for the
+[characterization record](../sim/bias-network/records/20261231-044259-97a77d6.md) for the
 measured range, the margins and the footprint estimate.

@@ -1,0 +1,6 @@
+.subckt bias_network_mismatch IREF VBIAS VDD VSS
+XMCAS IREF IREF mid VSS sg13_lv_nmos_mean w=2u l=1u ng=1 m=16
+XMSRC mid VBIAS VSS VSS sg13_lv_nmos_mean w=10u l=10u ng=1 m=144
+XMFOL VDD IREF VBIAS VSS sg13_lv_nmos w=2u l=2u ng=1 m=1
+XMTAIL VBIAS VBIAS VSS VSS sg13_lv_nmos w=144u l=1u ng=16 m=1
+.ends

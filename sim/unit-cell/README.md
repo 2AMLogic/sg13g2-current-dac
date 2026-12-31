@@ -3,7 +3,7 @@
 This is the **fixed-bias comparison**: VBIAS and VCAS are solved from ideal
 `Iref`/16 replicas and held. The circuit that generates them on the macro is
 characterized separately in the
-[bias-network record](../bias-network/records/20261231-040434-cb73ce5.md)
+[bias-network record](../bias-network/records/20261231-044259-97a77d6.md)
 ([fixture](../bias-network/README.md)).
 
 This fixture characterizes one [xschem unit cell](../../design/lsb_cell.sch)

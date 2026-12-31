@@ -346,7 +346,7 @@ def footprint(network_text):
 def table(path, header, rows):
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "wt", newline="") as stream:
-        writer = csv.writer(stream)
+        writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(header)
         writer.writerows(rows)
 

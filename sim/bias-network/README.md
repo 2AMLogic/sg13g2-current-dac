@@ -5,15 +5,15 @@ driving the [LSB cell](../../design/lsb_cell.sch), using the circuit-generated
 VBIAS and VCAS in every measurement. The
 [unit-cell fixture](../unit-cell/README.md) is the fixed-bias comparison.
 
-Record: [20261231-040434-cb73ce5](records/20261231-040434-cb73ce5.md).
+Record: [20261231-044259-97a77d6](records/20261231-044259-97a77d6.md).
 
 | Result over the 135 cases | Value |
 |---|---|
 | Rail current vs `Iref`/16 | −0.17% to +0.98%, no ±6% allocation misses |
 | Rail current vs fixed bias | −0.093% to +0.063% |
 | Minimum incremental resistance | 305.99 MΩ |
-| Shared σ/mean from the bias network | 0.087% to 0.136% |
-| Minimum phase margin | 27.6° (200 pF on IREF) |
+| Shared σ/mean from the bias network | 0.064% to 0.116% |
+| Minimum phase margin (clamped terminals) | 27.6° (200 pF on IREF) |
 | Footprint vs the 23,760 µm² reserved | 4,277 µm² short with end dummies, 475 µm² spare without |
 
 ## Reproduce from a clean checkout
@@ -71,16 +71,23 @@ the effects of curvature across the individual devices' deviations.
 [Pinned IHP model wrapper](https://github.com/IHP-GmbH/IHP-Open-PDK/blob/5cccb161f7492697cfa52eb14dc03beb00bdca9e/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_moslv_mod_mismatch.lib)
 
 The two models were compared with ngspice 47 at selected process,
-temperature, rail and reference settings. Each deck used the grid seed for
-that case. The two models consume the seeded random stream in different
-orders. The comparison uses sample means and spreads across draws.
+temperature, rail and reference settings. The physical fast/hot replay used
+seed 20261231. All other decks used the listed grid seed. The models consume
+random numbers in different orders, so the comparison uses sample means and
+spreads across draws.
 
-| Case | Seed | Draws per model | Physical σ/mean, P at rail | Mean model σ/mean, P at rail | Largest relative spread difference across four states |
+| Case | Grid seed | Draws per model | Physical σ/mean, P at rail | Mean model σ/mean, P at rail | Largest relative spread difference across four states |
 |---|---:|---:|---:|---:|---:|
 | tt, 27 °C, 1.20 V, 31.28050 µA | 20261244 | 320 | 0.08967% | 0.08416% | 6.15% |
 | ss, −40 °C, 1.08 V, 30.65489 µA | 20261258 | 320 | 0.10739% | 0.11346% | 5.66% |
+| ff, 125 °C, 1.08 V, 30.65489 µA | 20261303 | 1,000 | 0.07013% | 0.06942% | 1.01% |
 | sf, 125 °C, 1.32 V, 31.90611 µA | 20261338 | 320 | 0.06842% | 0.06975% | 1.94% |
 | fs, −40 °C, 1.32 V, 31.90611 µA | 20261347 | 320 | 0.11841% | 0.10878% | 8.14% |
+
+Mean current differs by at most 0.009% of the physical-model mean in these
+comparisons. At the 1,000-draw fast/hot condition, the VBIAS and VCAS
+standard deviations with P at the rail differ by 1.82% and 1.53%,
+respectively.
 
 For the joint array study ([target spec §3](../../spec/target-spec.md#3-static-yield-experiment))
 `draws.csv.gz` pairs each draw's VBIAS, VCAS and unit current across both
