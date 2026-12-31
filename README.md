@@ -34,11 +34,12 @@ The [LSB current cell](design/README.md) has an xschem schematic and
 has an exhaustive cocotb regression. The [SG13G2 smoke fixture](sim/README.md)
 exercises the MOS and resistor models across process corners and in a seeded
 local-mismatch run. The [supply probes](sim/README.md#dr-0001-supply-probes) record the LV/HV comparison before layout.
-Integrated DAC simulation and layout follow unit-cell characterization.
+A [floorplan estimate](layout/README.md) puts the macro at 1.570 mm²; the macro
+area row remains proposed. Integrated DAC simulation and layout are still to come.
 
 **Design dependencies**
 
-- The [supply and unit-cell decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) selects a 1.2 V `sg13_lv` array. The supply and device family are ratified on [recorded pre-layout probes](sim/supply_probe/records/20261230-203242-27ad8dd.md). The [sized LSB cell](sim/unit-cell/README.md) supplies the unit-level evidence for the proposed impedance and source-spread rows.
+- The [supply and unit-cell decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) selects a 1.2 V `sg13_lv` array. The supply and device family are ratified on [recorded pre-layout probes](sim/supply_probe/records/20261230-203242-27ad8dd.md). The [sized LSB cell](sim/unit-cell/README.md) supplies the unit-level evidence for the ratified impedance and source-spread rows ([DR-0002](spec/decision-records/DR-0002-unit-targets-and-macro-area.md)).
 - The macro receives a reference current at its boundary. The system reference generator can use [sg13g2-bandgap](https://github.com/2AMLogic/sg13g2-bandgap) and [sg13g2-opamp](https://github.com/2AMLogic/sg13g2-opamp). Its accuracy and power boundary are defined in the target spec.
 
 ## Built agent-native
@@ -65,8 +66,8 @@ The [supply decision](spec/decision-records/DR-0001-supply-and-unit-cell.md) der
 | Full-scale current per output | 2.000 mA nominal, 1.8–2.2 mA loaded | — | §1 | RATIFIED |
 | Static linearity | Peak absolute INL and DNL ≤0.5 LSB jointly in ≥99.7% of arrays | ≤0.25 LSB | §§2–3 | RATIFIED |
 | SFDR near 0.45 × f_clk | ≥60 dBc | ≥70 dBc | §4 | RATIFIED |
-| Unit-cell DC output impedance | ≥100 MΩ over the compliance window | ≥150 MΩ | §2, DR-0001 | proposed |
-| Source gate area & local mismatch | ≥800 µm² per unit, source current σ/mean ≤0.50% | — | §3, DR-0001 | proposed |
+| Unit-cell DC output impedance | ≥100 MΩ over the compliance window | ≥150 MΩ | §2, DR-0001, DR-0002 | RATIFIED |
+| Source gate area & local mismatch | ≥800 µm² per unit, source current σ/mean ≤0.50% | — | §3, DR-0001, DR-0002 | RATIFIED |
 | Active power at full scale, 100 MS/s | ≤8.0 mW | — | §5 | proposed |
 | Macro area | ≤1.60 mm² | ≤1.40 mm² | §5 | proposed |
 

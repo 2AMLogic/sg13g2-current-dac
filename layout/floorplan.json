@@ -1,0 +1,201 @@
+{
+  "status": "floorplan estimate; not a DRC-clean, LVS-matched macro",
+  "unit_pitch_um": [
+    33.0,
+    36.0
+  ],
+  "unit_activ_um2": 959.232,
+  "source_gate_area_um2": 900.0,
+  "sites": {
+    "total": 1024,
+    "active": 1023,
+    "dummy": 1,
+    "dummy_site": 528
+  },
+  "quadrant_um": [
+    528.0,
+    576.0
+  ],
+  "channel_um": 110.0,
+  "matching_space_um": 5.0,
+  "outer_ring_um": 20.0,
+  "macro_um": [
+    1206.0,
+    1302.0
+  ],
+  "area_mm2": {
+    "unit_sites": 1.2165,
+    "central_cross": 0.255,
+    "outer_ring": 0.0987,
+    "macro": 1.5702
+  },
+  "limit_mm2": 1.6,
+  "limit_margin_pct": 1.86,
+  "stretch_mm2": 1.4,
+  "meets_limit": true,
+  "meets_stretch": false,
+  "activ": {
+    "total_mm2": 1.0094,
+    "macro_average": 0.6428,
+    "max_800um_window": 0.6368,
+    "max_window_origin_um": [
+      220.0,
+      32.0
+    ],
+    "window_limit": 0.65,
+    "uniform_array": 0.8074,
+    "neighbour_density_limit": 0.617,
+    "min_chip_area_for_global_limit_mm2": 1.835
+  },
+  "blocks_um": [
+    {
+      "name": "decoder",
+      "x": 553.0,
+      "y": 60.0,
+      "width": 100.0,
+      "height": 120.0,
+      "activ_um2": 1854.4
+    },
+    {
+      "name": "clock_buffers",
+      "x": 553.0,
+      "y": 190.0,
+      "width": 100.0,
+      "height": 40.0,
+      "activ_um2": 200.0
+    },
+    {
+      "name": "switch_drivers",
+      "x": 553.0,
+      "y": 240.0,
+      "width": 100.0,
+      "height": 100.0,
+      "activ_um2": 1000.0
+    },
+    {
+      "name": "bias_reference_left",
+      "x": 208.0,
+      "y": 633.0,
+      "width": 330.0,
+      "height": 36.0,
+      "activ_um2": 9592.3
+    },
+    {
+      "name": "bias_reference_right",
+      "x": 668.0,
+      "y": 633.0,
+      "width": 330.0,
+      "height": 36.0,
+      "activ_um2": 9592.3
+    }
+  ],
+  "rings_um": [
+    {
+      "name": "pin_landing",
+      "inset": 0.0,
+      "width": 2.0
+    },
+    {
+      "name": "vdd_ring",
+      "inset": 2.0,
+      "width": 4.0
+    },
+    {
+      "name": "vss_ring",
+      "inset": 7.0,
+      "width": 8.0
+    },
+    {
+      "name": "ptap_guard",
+      "inset": 16.0,
+      "width": 1.0
+    },
+    {
+      "name": "matching_space",
+      "inset": 17.0,
+      "width": 3.0
+    }
+  ],
+  "pins_um": [
+    {
+      "name": "clk",
+      "x": 563.0,
+      "y": 0.0
+    },
+    {
+      "name": "code[0]",
+      "x": 571.0,
+      "y": 0.0
+    },
+    {
+      "name": "code[1]",
+      "x": 579.0,
+      "y": 0.0
+    },
+    {
+      "name": "code[2]",
+      "x": 587.0,
+      "y": 0.0
+    },
+    {
+      "name": "code[3]",
+      "x": 595.0,
+      "y": 0.0
+    },
+    {
+      "name": "code[4]",
+      "x": 603.0,
+      "y": 0.0
+    },
+    {
+      "name": "code[5]",
+      "x": 611.0,
+      "y": 0.0
+    },
+    {
+      "name": "code[6]",
+      "x": 619.0,
+      "y": 0.0
+    },
+    {
+      "name": "code[7]",
+      "x": 627.0,
+      "y": 0.0
+    },
+    {
+      "name": "code[8]",
+      "x": 635.0,
+      "y": 0.0
+    },
+    {
+      "name": "code[9]",
+      "x": 643.0,
+      "y": 0.0
+    },
+    {
+      "name": "P",
+      "x": 503.0,
+      "y": 1302.0
+    },
+    {
+      "name": "M",
+      "x": 703.0,
+      "y": 1302.0
+    },
+    {
+      "name": "iref",
+      "x": 0.0,
+      "y": 651.0
+    },
+    {
+      "name": "VDD",
+      "x": 0.0,
+      "y": 325.5
+    },
+    {
+      "name": "VSS",
+      "x": 1206.0,
+      "y": 325.5
+    }
+  ]
+}

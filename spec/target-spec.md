@@ -19,19 +19,25 @@ cell-sizing estimates are in [DR-0001](decision-records/DR-0001-supply-and-unit-
 | Full-scale current per output | 2.000 mA nominal, 1.8–2.2 mA loaded | — | §1 | RATIFIED |
 | Static linearity | Peak absolute INL and DNL ≤0.5 LSB jointly in ≥99.7% of arrays | ≤0.25 LSB | §§2–3 | RATIFIED |
 | SFDR near 0.45 × f_clk | ≥60 dBc | ≥70 dBc | §4 | RATIFIED |
-| Unit-cell DC output impedance | ≥100 MΩ over the compliance window | ≥150 MΩ | §2, DR-0001 | proposed |
-| Source gate area & local mismatch | ≥800 µm² per unit, source current σ/mean ≤0.50% | — | §3, DR-0001 | proposed |
+| Unit-cell DC output impedance | ≥100 MΩ over the compliance window | ≥150 MΩ | §2, DR-0001, DR-0002 | RATIFIED |
+| Source gate area & local mismatch | ≥800 µm² per unit, source current σ/mean ≤0.50% | — | §3, DR-0001, DR-0002 | RATIFIED |
 | Active power at full scale, 100 MS/s | ≤8.0 mW | — | §5 | proposed |
 | Macro area | ≤1.60 mm² | ≤1.40 mm² | §5 | proposed |
 
-Four rows stay `proposed` until their evidence is recorded in `sim/`:
+[DR-0002](decision-records/DR-0002-unit-targets-and-macro-area.md) ratifies the
+two unit-cell rows on these records:
+
+| Ratified row | Record |
+|---|---|
+| Unit-cell DC output impedance | [305.8 MΩ minimum over PVT](../sim/unit-cell/records/20261230-213129-ad6a2af.md) |
+| Source gate area & local mismatch | [900 µm², 0.464% source and 0.478% complete-cell worst σ/mean](../sim/unit-cell/records/20261230-213129-ad6a2af.md); [geometry](../design/README.md) |
+
+Two rows stay `proposed`:
 
 | Proposed row | Evidence needed before ratification |
 |---|---|
-| Unit-cell DC output impedance | Runnable testbench and records of the complete selected unit over PVT |
-| Source gate area & local mismatch | Unit-cell Monte Carlo (§3 step 1) on the sized cell |
 | Active power | A recorded estimate or measurement of switched capacitance (clock tree, decoder, drivers, gates, routing), short-circuit current and bias current |
-| Macro area | A floorplan or layout that supports the unit pitch and periphery |
+| Macro area | More margin or a more complete layout than the [floorplan estimate](../layout/README.md): 1.570 mm², see [DR-0002](decision-records/DR-0002-unit-targets-and-macro-area.md#macro-area) |
 
 Ratified rows still apply their test conditions, including the §1 rail values and
 the LV library. Those conditions come from the ratified supply choice
@@ -170,7 +176,7 @@ INL(k)   = (F(k) − F(0)) / h − k             k = 0…1023
 DNL(k)   = (F(k) − F(k−1)) / h − 1           k = 1…1023
 ```
 
-**Unit impedance.** For the proposed impedance row, measure the minimum
+**Unit impedance.** For the impedance row, measure the minimum
 incremental resistance dV_pin/dI_pin of one complete selected unit, including
 cascode and switch. At each PVT/reference point sweep the selected pin over
 the 150 mV window while stepping the opposite pin over the same window.
@@ -209,7 +215,7 @@ combine errors with the actual endpoint slope in each draw.
 
 ## 3. Static yield experiment
 
-1. For the proposed unit-area and spread row, hold global process fixed at
+1. For the unit-area and spread row, hold global process fixed at
    each grid point. At each reference current measure source-only and
    complete selected-unit DC current in at least
    1,000 independent local draws (`mos_<corner>_mismatch`, fixed replica
@@ -417,6 +423,11 @@ occupies 1.3271 mm². Allow 0.22 mm² for periphery and routing beyond the
 array and 0.0529 mm² margin. The draft's 0.35 mm² comparison and 0.22 mm²
 stretch fall below the source gates alone. A smaller pitch or less periphery
 would be needed for the revised 1.40 mm² stretch.
+
+The figures above are the planning allowance. SG13G2 also limits Activ to 65%
+of any 800 × 800 µm window, which an unbroken array at a 36 µm pitch exceeds.
+The [dimensioned floorplan](../layout/README.md) splits the array around a
+central channel and estimates 1.5702 mm².
 
 ## Ratification
 

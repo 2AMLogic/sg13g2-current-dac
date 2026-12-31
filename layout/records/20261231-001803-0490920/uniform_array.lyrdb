@@ -1,0 +1,668 @@
+<?xml version="1.0" encoding="utf-8"?>
+<report-database>
+ <description>Density DRC Run Report at</description>
+ <original-file/>
+ <generator>drc: script='$PDK_ROOT/ihp-sg13g2/libs.tech/klayout/tech/drc/rule_decks/density.drc'</generator>
+ <top-cell>uniform_array</top-cell>
+ <tags>
+ </tags>
+ <categories>
+  <category>
+   <name>AFil.g1</name>
+   <description>5.6. AFil.g1: Max. global Activ density [%]: 55.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>AFil.g3</name>
+   <description>5.6. AFil.g3: Max. Activ coverage ratio for any 800.0 x 800.0 µm2 chip area [%]: 65.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>M1.j</name>
+   <description>5.16. M1.j: Min. global Metal1 density [%]: 35.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>M2.j</name>
+   <description>5.17. M2.j: Min. global Metal2 density [%]: 35.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>M3.j</name>
+   <description>5.17. M3.j: Min. global Metal3 density [%]: 35.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>M4.j</name>
+   <description>5.17. M4.j: Min. global Metal4 density [%]: 35.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>M5.j</name>
+   <description>5.17. M5.j: Min. global Metal5 density [%]: 35.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>M1Fil.h</name>
+   <description>5.18. M1Fil.h: Min. Metal1 and Metal1:filler coverage ratio for any 800.0 x 800.0 µm2 chip area [%]: 25.00</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>M2Fil.h</name>
+   <description>5.18. M2Fil.h: Min. Metal2 and Metal2:filler coverage ratio for any 800.0 x 800.0 µm2 chip area [%]: 25.00</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>M3Fil.h</name>
+   <description>5.18. M3Fil.h: Min. Metal3 and Metal3:filler coverage ratio for any 800.0 x 800.0 µm2 chip area [%]: 25.00</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>M4Fil.h</name>
+   <description>5.18. M4Fil.h: Min. Metal4 and Metal4:filler coverage ratio for any 800.0 x 800.0 µm2 chip area [%]: 25.00</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>M5Fil.h</name>
+   <description>5.18. M5Fil.h: Min. Metal5 and Metal5:filler coverage ratio for any 800.0 x 800.0 µm2 chip area [%]: 25.00</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>TM1.c</name>
+   <description>5.22. TM1.c: Min. global TopMetal1 density [%]: 25.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>TM2.c</name>
+   <description>5.25. TM2.c: Min. global TopMetal2 density [%]: 25.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>Slt.i_M1</name>
+   <description>Min. metal1:slit density for any Metal plate bigger than 35µm x 35µm [%] is 6.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>Slt.i_M2</name>
+   <description>Min. metal2:slit density for any Metal plate bigger than 35µm x 35µm [%] is 6.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>Slt.i_M3</name>
+   <description>Min. metal3:slit density for any Metal plate bigger than 35µm x 35µm [%] is 6.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>Slt.i_M4</name>
+   <description>Min. metal4:slit density for any Metal plate bigger than 35µm x 35µm [%] is 6.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>Slt.i_M5</name>
+   <description>Min. metal5:slit density for any Metal plate bigger than 35µm x 35µm [%] is 6.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>Slt.i_TM1</name>
+   <description>Min. topmetal1:slit density for any Metal plate bigger than 35µm x 35µm [%] is 6.00.</description>
+   <categories>
+   </categories>
+  </category>
+  <category>
+   <name>Slt.i_TM2</name>
+   <description>Min. topmetal2:slit density for any Metal plate bigger than 35µm x 35µm [%] is 6.00.</description>
+   <categories>
+   </categories>
+  </category>
+ </categories>
+ <cells>
+  <cell>
+   <name>uniform_array</name>
+   <variant/>
+   <layout-name/>
+   <references>
+   </references>
+  </cell>
+ </cells>
+ <items>
+  <item>
+   <tags/>
+   <category>'AFil.g1'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,0;0,1152;1056,1152;1056,0)</value>
+    <value>text: 'Global Density Violation'</value>
+    <value>text: 'chip_bbox_um      : (0.000,0.000) - (1056.000,1152.000)'</value>
+    <value>text: 'chip_area_um2     : 1216512.000'</value>
+    <value>text: 'layer_area_um2    : 982253.568'</value>
+    <value>text: 'ratio_percent     : 80.743'</value>
+    <value>text: 'limit_percent     : 55.000 (max)'</value>
+    <value>text: 'gap_percent       : 25.743 (above limit)'</value>
+    <value>text: 'area_gap_um2      : 313171.968'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'AFil.g3'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,352;0,1152;800,1152;800,352)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (0.000,352.000) - (800.000,1152.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 514653.778'</value>
+    <value>text: 'ratio_percent     : 80.415'</value>
+    <value>text: 'limit_percent     : 65.000 (max)'</value>
+    <value>text: 'gap_percent       : 15.415 (above limit)'</value>
+    <value>text: 'area_gap_um2      : 98653.778'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'AFil.g3'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (256,0;256,800;1056,800;1056,0)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (256.000,0.000) - (1056.000,800.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 517157.496'</value>
+    <value>text: 'ratio_percent     : 80.806'</value>
+    <value>text: 'limit_percent     : 65.000 (max)'</value>
+    <value>text: 'gap_percent       : 15.806 (above limit)'</value>
+    <value>text: 'area_gap_um2      : 101157.496'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'AFil.g3'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (256,352;256,1152;1056,1152;1056,352)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (256.000,352.000) - (1056.000,1152.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 514585.584'</value>
+    <value>text: 'ratio_percent     : 80.404'</value>
+    <value>text: 'limit_percent     : 65.000 (max)'</value>
+    <value>text: 'gap_percent       : 15.404 (above limit)'</value>
+    <value>text: 'area_gap_um2      : 98585.584'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M1.j'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,0;0,1152;1056,1152;1056,0)</value>
+    <value>text: 'Global Density Violation'</value>
+    <value>text: 'chip_bbox_um      : (0.000,0.000) - (1056.000,1152.000)'</value>
+    <value>text: 'chip_area_um2     : 1216512.000'</value>
+    <value>text: 'layer_area_um2    : 43629.773'</value>
+    <value>text: 'ratio_percent     : 3.586'</value>
+    <value>text: 'limit_percent     : 35.000 (min)'</value>
+    <value>text: 'gap_percent       : 31.414 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 382149.427'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M2.j'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,0;0,1152;1056,1152;1056,0)</value>
+    <value>text: 'Global Density Violation'</value>
+    <value>text: 'chip_bbox_um      : (0.000,0.000) - (1056.000,1152.000)'</value>
+    <value>text: 'chip_area_um2     : 1216512.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 35.000 (min)'</value>
+    <value>text: 'gap_percent       : 35.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 425779.200'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M3.j'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,0;0,1152;1056,1152;1056,0)</value>
+    <value>text: 'Global Density Violation'</value>
+    <value>text: 'chip_bbox_um      : (0.000,0.000) - (1056.000,1152.000)'</value>
+    <value>text: 'chip_area_um2     : 1216512.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 35.000 (min)'</value>
+    <value>text: 'gap_percent       : 35.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 425779.200'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M4.j'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,0;0,1152;1056,1152;1056,0)</value>
+    <value>text: 'Global Density Violation'</value>
+    <value>text: 'chip_bbox_um      : (0.000,0.000) - (1056.000,1152.000)'</value>
+    <value>text: 'chip_area_um2     : 1216512.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 35.000 (min)'</value>
+    <value>text: 'gap_percent       : 35.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 425779.200'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M5.j'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,0;0,1152;1056,1152;1056,0)</value>
+    <value>text: 'Global Density Violation'</value>
+    <value>text: 'chip_bbox_um      : (0.000,0.000) - (1056.000,1152.000)'</value>
+    <value>text: 'chip_area_um2     : 1216512.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 35.000 (min)'</value>
+    <value>text: 'gap_percent       : 35.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 425779.200'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M1Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,352;0,1152;800,1152;800,352)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (0.000,352.000) - (800.000,1152.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 23120.873'</value>
+    <value>text: 'ratio_percent     : 3.613'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 21.387 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 136879.127'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M1Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (256,0;256,800;1056,800;1056,0)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (256.000,0.000) - (1056.000,800.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 22908.183'</value>
+    <value>text: 'ratio_percent     : 3.579'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 21.421 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 137091.817'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M1Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (256,352;256,1152;1056,1152;1056,352)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (256.000,352.000) - (1056.000,1152.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 22868.599'</value>
+    <value>text: 'ratio_percent     : 3.573'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 21.427 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 137131.401'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M2Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,352;0,1152;800,1152;800,352)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (0.000,352.000) - (800.000,1152.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 160000.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M2Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (256,0;256,800;1056,800;1056,0)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (256.000,0.000) - (1056.000,800.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 160000.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M2Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (256,352;256,1152;1056,1152;1056,352)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (256.000,352.000) - (1056.000,1152.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 160000.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M3Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,352;0,1152;800,1152;800,352)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (0.000,352.000) - (800.000,1152.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 160000.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M3Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (256,0;256,800;1056,800;1056,0)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (256.000,0.000) - (1056.000,800.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 160000.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M3Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (256,352;256,1152;1056,1152;1056,352)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (256.000,352.000) - (1056.000,1152.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 160000.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M4Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,352;0,1152;800,1152;800,352)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (0.000,352.000) - (800.000,1152.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 160000.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M4Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (256,0;256,800;1056,800;1056,0)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (256.000,0.000) - (1056.000,800.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 160000.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M4Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (256,352;256,1152;1056,1152;1056,352)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (256.000,352.000) - (1056.000,1152.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 160000.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M5Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,352;0,1152;800,1152;800,352)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (0.000,352.000) - (800.000,1152.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 160000.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M5Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (256,0;256,800;1056,800;1056,0)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (256.000,0.000) - (1056.000,800.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 160000.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'M5Fil.h'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (256,352;256,1152;1056,1152;1056,352)</value>
+    <value>text: 'Local Density Window Violation'</value>
+    <value>text: 'window_bbox_um    : (256.000,352.000) - (1056.000,1152.000)'</value>
+    <value>text: 'window_area_um2   : 640000.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 160000.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'TM1.c'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,0;0,1152;1056,1152;1056,0)</value>
+    <value>text: 'Global Density Violation'</value>
+    <value>text: 'chip_bbox_um      : (0.000,0.000) - (1056.000,1152.000)'</value>
+    <value>text: 'chip_area_um2     : 1216512.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 304128.000'</value>
+   </values>
+  </item>
+  <item>
+   <tags/>
+   <category>'TM2.c'</category>
+   <cell>uniform_array</cell>
+   <visited>false</visited>
+   <multiplicity>1</multiplicity>
+   <comment/>
+   <image/>
+   <values>
+    <value>polygon: (0,0;0,1152;1056,1152;1056,0)</value>
+    <value>text: 'Global Density Violation'</value>
+    <value>text: 'chip_bbox_um      : (0.000,0.000) - (1056.000,1152.000)'</value>
+    <value>text: 'chip_area_um2     : 1216512.000'</value>
+    <value>text: 'layer_area_um2    : 0.000'</value>
+    <value>text: 'ratio_percent     : 0.000'</value>
+    <value>text: 'limit_percent     : 25.000 (min)'</value>
+    <value>text: 'gap_percent       : 25.000 (below limit)'</value>
+    <value>text: 'area_gap_um2      : 304128.000'</value>
+   </values>
+  </item>
+ </items>
+</report-database>
