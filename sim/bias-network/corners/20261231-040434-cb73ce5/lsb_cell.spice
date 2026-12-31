@@ -1,0 +1,14 @@
+** sch_path: design/lsb_cell.sch
+.subckt lsb_cell P M GP GM VBIAS VCAS VSS
+*.iopin P
+*.iopin M
+*.ipin GP
+*.ipin GM
+*.ipin VBIAS
+*.ipin VCAS
+*.iopin VSS
+XMSRC mid VBIAS VSS VSS sg13_lv_nmos w=10u l=10u ng=1 m=9
+XMCAS tail VCAS mid VSS sg13_lv_nmos w=2u l=1u ng=1 m=1
+XMSWP P GP tail VSS sg13_lv_nmos w=1.2u l=0.25u ng=1 m=1
+XMSWM M GM tail VSS sg13_lv_nmos w=1.2u l=0.25u ng=1 m=1
+.ends
