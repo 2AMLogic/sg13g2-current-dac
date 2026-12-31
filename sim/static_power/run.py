@@ -31,10 +31,16 @@ def prepare_netlists(work):
     (work / "bias.spice").write_text(network)
 
 
-def operating_point(work, template, case, selection):
+def operating_point(work, template, case, selection, explicit=False):
+    """Solve one endpoint with one mirrored cell, or with every cell instantiated."""
     corner, temp, rail, ref = case
+    # units scales the printed cell currents; extra mirrors the unbuilt gate loads.
+    units, copies = (1, bias.UNITS) if explicit else (bias.UNITS, 1)
+    cells = "\n".join(f"Xcell{i} p m gp gm source_gates cascode_gates 0 lsb_cell"
+                      for i in range(copies))
     deck = template.format(corner=corner, temp=temp, rail=rail, ref=ref, selection=selection,
-                           units=bias.UNITS, extra=bias.UNITS - 1, r_unit=50 * bias.UNITS,
+                           cells=cells,
+                           units=units, extra=units - 1, r_unit=50 * units,
                            gp=rail if selection == "P" else 0, gm=rail if selection == "M" else 0)
     (work / "endpoint.spice").write_text(deck)
     output = work / "point.dat"
@@ -87,12 +93,8 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="new directory for the two evidence tables")
-    args = parser.parse_args()
-    if args.output.exists():
-        parser.error(f"{args.output} already exists")
+def checked_pdk():
+    """The selected PDK, after it and the tools match the nominal bias record."""
     pdk = find_pdk()
     provenance = json.loads((EXPORT / "provenance.json").read_text())
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=pdk.path, text=True).strip()
@@ -101,6 +103,16 @@ def main():
     drifts = toolchain.check(pdk.version, ngspice_version(), platform.python_version())
     if drifts:
         raise ValueError("\n".join(str(drift) for drift in drifts))
+    return pdk
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="new directory for the evidence tables and mapped netlist")
+    args = parser.parse_args()
+    if args.output.exists():
+        parser.error(f"{args.output} already exists")
+    pdk = checked_pdk()
 
     template = (HERE / "endpoint.spice.in").read_text()
     rows = []
@@ -121,6 +133,7 @@ def main():
         record = work / "record"
         record.mkdir()
         write_csv(record / "decoder.csv", inventory)
+        (work / "decoder_mapped.v").rename(record / "decoder_mapped.v")
         write_csv(record / "endpoints.csv", rows)
         record.rename(args.output)
     for field in ("local_mw", "reference_mw"):

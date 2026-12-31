@@ -21,6 +21,7 @@ hilomap -singleton -hicell sg13g2_tiehi L_HI
 clean
 check -mapped -assert
 write_json decoder.json
+write_verilog -noattr decoder_mapped.v
 """
 
 
