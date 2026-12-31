@@ -6,8 +6,6 @@ pre_osdi osdi/psp103_nqs.osdi
 .lib models/cornerMOSlv.lib mos_@CORNER@
 .temp @TEMP@
 .options reltol=1e-6 abstol=1e-14 vntol=1e-8 itl1=500 itl2=250
-* Start the solver near the operating point; without it a draw can converge far outside the rails.
-.nodeset v(iref)=0.5 v(vb)=0.15
 .include bias_network_open.spice
 Vdd vdd 0 @RAIL@
 Iref 0 iref @IREF@u
