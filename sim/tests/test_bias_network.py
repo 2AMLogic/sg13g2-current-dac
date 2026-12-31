@@ -65,8 +65,9 @@ class BiasNetworkTest(unittest.TestCase):
                 name = f"{kind}-{bias.case_id(case)}"
                 units.append(dict(id=name, status="pass", missing_outputs=[], engine_version="47"))
                 (self.directory / name).mkdir()
-                for output in (*outputs, "stdout.bin"):
-                    (self.directory / name / output).write_text("DONE\n")
+                for output in (*outputs, "stderr.bin"):
+                    (self.directory / name / output).write_text("")
+                (self.directory / name / "stdout.bin").write_text("DONE\n")
         check = lambda rows: bias.check_units({"units": rows}, self.directory)
         check(units)
         for rows in (units[:-1], [*units[:-1], units[0]], [*units, units[0]],
@@ -75,9 +76,40 @@ class BiasNetworkTest(unittest.TestCase):
                      [dict(units[0], engine_version="46"), *units[1:]]):
             with self.assertRaises(ValueError):
                 check(rows)
-        (self.directory / units[0]["id"] / "bias.dat").unlink()
-        with self.assertRaises(ValueError):
-            check(units)
+        for output in ("bias.dat", "stderr.bin"):
+            path = self.directory / units[0]["id"] / output
+            path.unlink()
+            with self.assertRaisesRegex(ValueError, f"missing {output}"):
+                check(units)
+            path.touch()
+
+    def test_completed_deck_rejects_ignored_commands_and_errors(self):
+        case = bias.cases()[0]
+        units = []
+        for kind, outputs in bias.KINDS.items():
+            name = f"{kind}-{bias.case_id(case)}"
+            units.append(dict(id=name, status="pass", missing_outputs=[], engine_version="47"))
+            directory = self.directory / name
+            directory.mkdir()
+            for output in (*outputs, "stderr.bin"):
+                (directory / output).touch()
+            (directory / "stdout.bin").write_text("DONE\n")
+        directory = self.directory / units[1]["id"]
+        with patch.object(bias, "cases", return_value=[case]):
+            stderr = directory / "stderr.bin"
+            stderr.write_text("Warning: a simulator warning\n")
+            bias.check_units({"units": units}, self.directory)
+            for diagnostic in ("Command 'setseed unknown_seed' ignored.",
+                               "op: no such command available",
+                               "Simulation interrupted due to error!"):
+                with self.subTest(diagnostic=diagnostic):
+                    stderr.write_text(diagnostic + "\n")
+                    with self.assertRaisesRegex(ValueError, r"mismatch-.* stderr\.bin:"):
+                        bias.check_units({"units": units}, self.directory)
+            stderr.write_text("")
+            (directory / "stdout.bin").write_text("Error: operating point failed\nDONE\n")
+            with self.assertRaisesRegex(ValueError, r"mismatch-.* stdout\.bin:"):
+                bias.check_units({"units": units}, self.directory)
 
     def test_loop_gain_needs_a_full_sweep_and_a_crossover(self):
         parse = lambda: bias.loop_margin(self.directory / "ac.dat")
@@ -94,6 +126,24 @@ class BiasNetworkTest(unittest.TestCase):
         self.assertIn("XMFOL VDD FG VBIAS", bias.open_loop_network(network))
         with self.assertRaises(ValueError):
             bias.open_loop_network(network.replace("XMFOL", "XOTHER"))
+
+    def test_mismatch_expands_receiver_copies_only(self):
+        source = "mid VBIAS VSS VSS sg13_lv_nmos w=10u l=10u ng=1"
+        cascode = "IREF IREF mid VSS sg13_lv_nmos w=2u l=1u ng=1"
+        follower = "XMFOL VDD IREF VBIAS VSS sg13_lv_nmos w=2u l=2u ng=1 m=1"
+        tail = "XMTAIL VBIAS VBIAS VSS VSS sg13_lv_nmos w=144u l=1u ng=16 m=1"
+        network = (f"{bias.BIAS_SUBCKT}\nXMCAS {cascode} m=16\nXMSRC {source} m=144\n"
+                   f"{follower}\n{tail}\n.ends\n")
+        expanded = bias.mismatch_network(network).splitlines()
+        self.assertEqual(expanded, [
+            ".subckt bias_network_mismatch IREF VBIAS VDD VSS",
+            *(f"XMCAS_{i} {cascode} m=1" for i in range(1, 17)),
+            *(f"XMSRC_{i} {source} m=1" for i in range(1, 145)),
+            follower, tail, ".ends",
+        ])
+        template = (bias.HERE / "mismatch.spice.in").read_text()
+        self.assertIn("\n.include bias_network_mismatch.spice\n", template)
+        self.assertIn("\nXbias iref vb vdd 0 bias_network_mismatch\n", template)
 
 
 if __name__ == "__main__":

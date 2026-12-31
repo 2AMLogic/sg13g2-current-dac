@@ -17,6 +17,7 @@ import itertools
 import json
 import math
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -44,11 +45,20 @@ SEED_BASE = 20261231
 UNITS = 1023  # active array units whose gates load VBIAS and VCAS
 CPINS_PF = (2, 20, 200, 1000)  # assumed capacitance on the IREF pin
 OSDI = ("psp103.osdi", "psp103_nqs.osdi")
+SIM_STREAMS = ("stdout.bin", "stderr.bin")
+SIM_ERROR = re.compile(
+    r"^(?:error\b|fatal\b|doanalyses:|simulation (?:aborted|interrupted)\b"
+    r"|command .*\bignored\.|.*: no such command available)",
+    re.IGNORECASE,
+)
 KINDS = {"dc": ("bias.dat", "dc_P.dat", "dc_M.dat"), "mismatch": ("draws.dat",),
          "stability": ("gates.dat", *(f"ac_{c}p.dat" for c in CPINS_PF))}
 R_MIN_OHM = 100e6
 ALLOCATION_PCT = 6.0
 FIXED_RECORD = ROOT / "sim/unit-cell/corners/20261230-213129-ad6a2af"
+SUPERSEDED_RECORD = "20261231-040434-cb73ce5"
+BIAS_SUBCKT = ".subckt bias_network IREF VBIAS VDD VSS"
+NETLISTS = ("lsb_cell.spice", "bias_network.spice", "bias_network_mismatch.spice")
 # Footprint assumptions, µm and µm².
 FOLLOWER_TAIL_UM2 = 33 * 12
 ROUTING_FRACTION = 0.20
@@ -84,10 +94,31 @@ def nominal_cell(text):
     return "\n".join([lines[0].replace("lsb_cell", "lsb_cell_nominal"), *devices, ".ends", ""])
 
 
+def mismatch_network(text):
+    """Expand parallel receiver copies so each PDK wrapper draws its own W and L."""
+    lines = body(text)
+    if lines[0] != BIAS_SUBCKT or lines[-1] != ".ends":
+        raise ValueError("unexpected bias network export")
+    out = [BIAS_SUBCKT.replace("bias_network ", "bias_network_mismatch ", 1)]
+    for line in lines[1:-1]:
+        name, *device, multiplicity = line.split()
+        if not name.startswith("X") or not multiplicity.startswith("m="):
+            raise ValueError(f"expected a MOS wrapper with explicit multiplicity: {line}")
+        count = int(multiplicity.removeprefix("m="))
+        if count < 1:
+            raise ValueError(f"invalid multiplicity: {line}")
+        if count == 1:
+            out.append(line)
+        else:
+            pins_and_params = " ".join(device)
+            out.extend(f"{name}_{i} {pins_and_params} m=1" for i in range(1, count + 1))
+    return "\n".join([*out, ".ends", ""])
+
+
 def open_loop_network(text):
     """Separate the follower gate from IREF so the stability deck can break the loop."""
     lines = body(text)
-    if lines[0] != ".subckt bias_network IREF VBIAS VDD VSS":
+    if lines[0] != BIAS_SUBCKT:
         raise ValueError("unexpected pin order in bias network export")
     out, changed = [lines[0].replace("bias_network IREF VBIAS", "bias_network_open IREF VBIAS FG")], 0
     for line in lines[1:]:
@@ -130,6 +161,7 @@ def render(work, pdk):
     if body(cell) != body((FIXED_RECORD / "lsb_cell.spice").read_text()):
         raise ValueError("cell netlist differs from the fixed-bias comparison record")
     (work / "lsb_cell_nominal.spice").write_text(nominal_cell(cell))
+    (work / "bias_network_mismatch.spice").write_text(mismatch_network(network))
     (work / "bias_network_open.spice").write_text(open_loop_network(network))
     templates = {kind: (HERE / f"{kind}.spice.in").read_text() for kind in KINDS}
     decks = []
@@ -227,8 +259,19 @@ def check_units(report_data, out):
         directory = Path(out) / unit["id"]
         if unit["status"] != "pass" or unit.get("missing_outputs"):
             raise ValueError(f"{unit['id']}: status {unit['status']}")
-        log = (directory / "stdout.bin").read_text(errors="replace")
-        if "DONE" not in log.split():
+        done = False
+        for name in SIM_STREAMS:
+            path = directory / name
+            if not path.is_file():
+                raise ValueError(f"{unit['id']}: missing {name}")
+            with path.open(errors="replace") as stream:
+                for line in stream:
+                    line = line.strip()
+                    if SIM_ERROR.match(line):
+                        raise ValueError(f"{unit['id']} {name}: {line}")
+                    if name == "stdout.bin" and line == "DONE":
+                        done = True
+        if not done:
             raise ValueError(f"{unit['id']}: deck did not finish")
         for name in KINDS[wanted[unit["id"]]]:
             if not (directory / name).is_file():
@@ -337,8 +380,11 @@ def record(work, git, provenance):
     out = work / "out"
     report_data = json.loads((work / "report.json").read_text())
     check_units(report_data, out)
+    network = (work / "bias_network.spice").read_text()
+    if (work / "bias_network_mismatch.spice").read_text() != mismatch_network(network):
+        raise ValueError("mismatch netlist differs from the expanded bias network")
     results, dc, draws, stats, loops = analyse(out)
-    size = footprint((work / "bias_network.spice").read_text())
+    size = footprint(network)
 
     record_id, bundle = report.reserve_record_id(ROOT, HERE, git=git)
     remote = report_data["environment"].get("remote") or {}
@@ -346,8 +392,8 @@ def record(work, git, provenance):
                       klt=report_data["environment"].get("klt_version"),
                       job_ids=[s["job_id"] for s in remote.get("shards", [])])
     (bundle / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
-    for name in ("lsb_cell", "bias_network"):
-        shutil.copy(work / f"{name}.spice", bundle / f"{name}.spice")
+    for name in NETLISTS:
+        shutil.copy(work / name, bundle / name)
     header = list(results[0])
     table(bundle / "results.csv", header, [[r[k] for k in header] for r in results])
     table(bundle / "dc.csv.gz", (*CASE_FIELDS, "selection", "selected_v", "other_v", "selected_a",
@@ -363,8 +409,9 @@ def record(work, git, provenance):
             tarfile.open(bundle / "logs.tar.gz", "w:gz") as logs:
         for path in sorted(work.glob("*.spice")):
             decks.add(path, arcname=path.name)
-        for path in sorted(out.glob("*/stdout.bin")):
-            logs.add(path, arcname=f"{path.parent.name}.log")
+        for unit in sorted(report_data["units"], key=lambda unit: unit["id"]):
+            for name in SIM_STREAMS:
+                logs.add(out / unit["id"] / name, arcname=f"{unit['id']}/{name}")
 
     selections = [(r, q) for r in results for q in "PM"]
     misses = sum(r[f"{q}_allocation_miss"] for r, q in selections)
@@ -383,12 +430,15 @@ def record(work, git, provenance):
 
     spread = [s[-1] for s in stats]
     worst_spread = max(stats, key=lambda s: s[-1])
+    vcas_gate_na = [x[9] * 1e9 for x in loops]
     link = f"../corners/{record_id}"
     lines = [
         f"# Reference receiver and bias network · {'PASS' if passed else 'FAIL'}", "",
         f"Fixture revision `{git['commit']}`" + (" (dirty)" if git["dirty"] else "") + ". "
         "Schematic level, no extracted parasitics. VBIAS and VCAS come from "
         "`bias_network` in every measurement.", "",
+        f"Supersedes [{SUPERSEDED_RECORD}]({SUPERSEDED_RECORD}.md). The mismatch deck now "
+        "samples each physical receiver device independently.", "",
         "## Coverage", "",
         "| Experiment | Requested | Completed |", "|---|---:|---:|",
         f"| Process/temperature/supply/reference cases | {len(cases())} | {len(results)} |",
@@ -415,26 +465,27 @@ def record(work, git, provenance):
         f"opposite pin at {low_r[f'{q_r}_min_r_other_v']:.3f} V. Nonpositive or unresolved "
         f"slopes: {unresolved}. Per-case minima and limiting pins are in `results.csv`.", "",
         "## Shared mismatch", "",
-        "Only the bias-network devices vary; the observed cell is nominal. σ/mean of the "
+        "The observed cell is nominal. The bias network samples 144 sources and 16 "
+        "cascodes as individual receiver devices alongside the follower and tail. σ/mean of the "
         f"induced unit current ranges from **{min(spread):.5f}%** to **{max(spread):.5f}%** "
         f"(worst at {where(worst_spread[:4])}, {worst_spread[4]} selected, "
         f"{worst_spread[5]*1000:g} mV drop, seed {worst_spread[6]}). This term is common to "
         "every unit on a die, so it does not average over the array.", "",
         "## Loop and array loading", "",
-        f"With {UNITS} units of gate on VBIAS and VCAS and no compensation components, the "
-        f"minimum phase margin is **{pm[7]:.1f}°** ({where(pm[:4])}, {pm[4]} pF on IREF). "
+        f"The fixture loads VBIAS and VCAS with the gates of {UNITS} units and holds the array "
+        f"source and cascode drain voltages fixed during AC. The minimum clamped-terminal "
+        f"phase-margin estimate is **{pm[7]:.1f}°** ({where(pm[:4])}, {pm[4]} pF on IREF). "
         "The capacitance on the IREF pin is set by the integrating system:", "",
-        "| Capacitance on IREF | Minimum phase margin |", "|---:|---:|",
+        "| Capacitance on IREF | Minimum phase margin (clamped terminals) |", "|---:|---:|",
         *[f"| {c} pF | {min(x[7] for x in loops if x[4] == c):.1f}° |" for c in CPINS_PF], "",
-        "The verdict requires only a positive margin, which is not a specification bound. "
-        "Margins below 45° mean a ringing response to reference disturbances. "
+        "The runner uses a positive margin as its small-signal check. "
         f"DC loop gain spans {min(x[5] for x in loops):.2f} to {max(x[5] for x in loops):.1f} "
         f"and the unity-gain frequency {min(x[6] for x in loops)/1e3:.1f} to "
         f"{max(x[6] for x in loops)/1e3:.1f} kHz. The array draws up to "
         f"{max(abs(x[8]) for x in loops)*1e9:.2f} nA of gate current from VBIAS (supplied "
-        f"by the follower) and {max(abs(x[9]) for x in loops)*1e9:.3f} nA from VCAS (taken "
-        "from the reference). This is a small-signal check; large-signal start-up was not "
-        "simulated.", "",
+        f"by the follower). VCAS gate current ranges from {min(vcas_gate_na):+.3f} to "
+        f"{max(vcas_gate_na):+.3f} nA with positive current flowing from IREF into the load "
+        "and negative current flowing back into IREF. The fixture covers small-signal response.", "",
         "## Footprint estimate", "",
         "| Part | µm² |", "|---|---:|",
         f"| Receiver: {size['units']} cell-unit footprints of {size['unit_um2']:.0f} | {size['receiver_um2']:.0f} |",
@@ -454,6 +505,7 @@ def record(work, git, provenance):
         f"[Draws]({link}/draws.csv.gz) · [Condition statistics]({link}/mismatch.csv) · "
         f"[Loop gain]({link}/stability.csv)", "",
         f"[Environment and hashes]({link}/provenance.json) · [bias netlist]({link}/bias_network.spice) · "
+        f"[mismatch netlist]({link}/bias_network_mismatch.spice) · "
         f"[cell netlist]({link}/lsb_cell.spice) · [Decks]({link}/decks.tar.gz) · "
         f"[ngspice logs]({link}/logs.tar.gz)", "",
         "Fixed-bias comparison: [unit-cell record](../../unit-cell/records/20261230-213129-ad6a2af.md).", "",
@@ -493,7 +545,7 @@ def main():
     provenance = dict(
         fixture=git,
         input_sha256={str(p.relative_to(ROOT)): sha256(p) for p in inputs},
-        netlist_sha256={n: sha256(work / n) for n in ("lsb_cell.spice", "bias_network.spice")},
+        netlist_sha256={name: sha256(work / name) for name in NETLISTS},
         pdk_version=pdk.version,
         pdk_commit=subprocess.check_output(["git", "-C", str(pdk.path), "rev-parse", "HEAD"],
                                            text=True).strip(),

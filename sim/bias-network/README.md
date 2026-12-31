@@ -19,8 +19,8 @@ Record: [20261231-040434-cb73ce5](records/20261231-040434-cb73ce5.md).
 ## Reproduce from a clean checkout
 
 Install the [pinned model cards, OSDI compiler and ngspice](../README.md#install-the-pinned-models),
-then extend the sparse checkout for the xschem symbols. `xschem` and `klt`
-must be on PATH. From the repository root:
+then extend the sparse checkout for the xschem symbols. Put `xschem` and
+`klt` (version 0.10.9 used for the record) on PATH. From the repository root:
 
 ```sh
 git -C "$PDK_ROOT" sparse-checkout add ihp-sg13g2/libs.tech/xschem
@@ -30,9 +30,10 @@ python3 sim/bias-network/run.py --backend local-parallel    # without the fleet
 
 The runner netlists both schematics with `klt netlist`, writes 405 decks to a
 fresh workspace under `_build/`, runs them as one `klt sim` deck list, checks
-every unit and writes a record. It exits nonzero on a failed verdict or any
-missing or invalid measurement. `--record-only <workspace>` records a finished
-run again without simulating.
+every unit and writes a record. It checks both ngspice output streams for
+errors and ignored commands and saves both streams in the record bundle.
+It exits nonzero on a failed verdict or missing or invalid measurements.
+`--record-only <workspace>` records a finished run again without simulating.
 
 ## Experiments
 
@@ -50,12 +51,15 @@ run again without simulating.
   vary; the observed cell is a copy with `mm_ok=0` on all four devices.
   Seed = 20261231 + case index (grid order above). Each of 1,000 resets draws
   one network realization, held through P at the rail, P at 150 mV drop, M at
-  the rail and M at 150 mV drop, with the opposite pin at the rail. The
-  PDK scales one instance's deviation by 1/√(m W L), so MSRC (m = 144) has
-  the spread of the aggregate receiver gate area.
+  the rail and M at 150 mV drop, with the opposite pin at the rail. The deck
+  expands MSRC into 144 source instances and MCAS into 16 cascode instances
+  at `m=1`. The PDK draws width and length per instance and scales threshold
+  and mobility variation by gate area. The follower and multifinger tail
+  retain their schematic sizing.
 - **Loop gain.** Break the loop at the follower gate, load VBIAS and VCAS with
   the gates of 1,023 units and sweep with 2, 20, 200 and 1,000 pF on IREF.
-  The same deck reads the array's gate leakage.
+  The estimate clamps the array source and cascode drain voltages. The same
+  deck reads signed gate leakage with positive current flowing into the array.
 
 For the joint array study ([target spec §3](../../spec/target-spec.md#3-static-yield-experiment))
 `draws.csv.gz` pairs each draw's VBIAS, VCAS and unit current across both

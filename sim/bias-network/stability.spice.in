@@ -15,7 +15,8 @@ Lbreak iref fg 1e12
 Vac ac 0 dc 0 ac 1
 Cbreak ac fg 1
 Cpin iref 0 2p
-* 1023 units of gate load. The 0 V sources read array gate leakage.
+* 1023 units of gate load with clamped source and cascode drain voltages.
+* The 0 V sources read signed array gate leakage from the bias nodes into the load.
 Vga vb ga 0
 Xsrc_load ds ga 0 0 sg13_lv_nmos w=10u l=10u ng=1 m=@SRC_M@
 Vds ds 0 0.2
