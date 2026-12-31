@@ -1,0 +1,192 @@
+"""Independent load-line, gradient and failure fixtures for the static-yield scorer."""
+
+import json
+import unittest
+
+import numpy as np
+
+from spec.static_yield import (
+    CODES, DRAWS, GRADIENTS, LOAD, N, CaseResult, LoadGrid,
+    gradient_offsets, score_point,
+)
+
+
+class LoadedResponse(unittest.TestCase):
+    p_axis = [0, 0.110, 0.150]
+    m_axis = [0, 0.070, 0.150]
+    # Per-site zero-drop currents in A, indexed by (selection, pin).
+    zero = 1e-6 * np.array([[3.00, 0.20], [0.30, 2.50]])
+
+    def setUp(self):
+        currents = np.empty((1, 3, 3, 2, 2, N))
+        for i, dp in enumerate(self.p_axis):
+            for j, dm in enumerate(self.m_axis):
+                p_loss = 0.001 * dp + 0.003 * max(0, dp - 0.110) + 0.0004 * dm
+                m_loss = 0.0002 * dp + 0.0015 * dm
+                currents[:, i, j] = (self.zero - np.array([p_loss, m_loss]) / N)[:, :, None]
+        self.grid = LoadGrid(self.p_axis, self.m_axis, currents)
+
+    def test_coupled_load_above_breakpoint_with_deselected_leakage(self):
+        p, m = self.grid.solve()
+        for k in (0, 15, 16, 511, N):
+            source = k * self.zero[0] + (N - k) * self.zero[1]
+            # With the two 50-ohm loads, (1/R + G) d = J(0). Only the
+            # full-scale sample in this set is on the second P segment.
+            matrix = np.array([[0.021, 0.0004], [0.0002, 0.0215]])
+            if k == N:
+                matrix[0, 0] += 0.003
+                source[0] += 0.003 * 0.110  # continuity at the knee
+            expected = np.linalg.solve(matrix, source)
+            np.testing.assert_allclose([LOAD * p[0, k], LOAD * m[0, k]], expected,
+                                       rtol=0, atol=1e-14)
+        self.assertGreater(LOAD * p[0, N], 0.110)
+
+    def test_gradient_at_selected_sites_precedes_both_load_equations(self):
+        # Use two asymmetric placed coordinates and unequal nominal P/M currents.
+        # At code 1 only site 495 selects P. At code 2 its selection and that
+        # of site 0 both swap (site 0 and its mirror make up the 2-LSB group).
+        xy = np.zeros((N, 2))
+        xy[495], xy[0] = (13, -4), (-2, 8)
+        nominal = np.ones((2, N)) * 2e-6
+        nominal[:, 495] = [3.5e-6, 2.4e-6]
+        nominal[:, 0] = [1.9e-6, 4.1e-6]
+        directions = {0: (1, 0), 45: (1, 1), 90: (0, 1), 135: (-1, 1)}
+        for angle, sign in GRADIENTS:
+            dx, dy = directions[angle]
+            scale = sign * 0.0025 / (15.5 * (abs(dx) + abs(dy)))
+            g_lsb = scale * (13 * dx - 4 * dy)
+            g_pair = scale * (-2 * dx + 8 * dy)
+            offset = gradient_offsets(xy, nominal, (angle, sign))
+            p, m = self.grid.solve(offset)
+            for k, expected_offset in (
+                (1, [g_lsb * 3.5e-6, g_pair * 4.1e-6]),
+                (2, [g_pair * 1.9e-6, g_lsb * 2.4e-6]),
+            ):
+                with self.subTest(angle=angle, sign=sign, code=k):
+                    source = k * self.zero[0] + (N - k) * self.zero[1]
+                    expected = np.linalg.solve([[0.021, 0.0004], [0.0002, 0.0215]],
+                                               source + expected_offset)
+                    np.testing.assert_allclose([p[0, k], m[0, k]], expected / LOAD,
+                                               rtol=0, atol=1e-17)
+
+
+class DrawAccounting(unittest.TestCase):
+    def test_each_trace_fits_its_own_endpoints_and_half_lsb_passes(self):
+        result = CaseResult({}, {}, (0, 0))
+        p, m = 3.0 + 2 * CODES, 1.0 + 6 * (N - CODES)
+        m[42] += 3  # exactly 0.5 M-leg LSB
+        result.add_draw(p, m)
+        self.assertEqual(result.failures, 0)
+        self.assertEqual(result.peak_inl.trace, "-I_M")
+        self.assertEqual(result.peak_inl.code, 42)
+        self.assertEqual(result.peak_inl.lsb, 0.5)
+        m[43] -= 1.5  # 0.75 LSB step error, still only 0.5 LSB peak INL
+        result.add_draw(p, m)
+        self.assertEqual(result.failures, 1)
+        self.assertEqual(result.peak_dnl.trace, "-I_M")
+        self.assertEqual(result.peak_dnl.code, 43)
+        self.assertEqual(result.peak_dnl.lsb, 0.75)
+        self.assertEqual(result.worst_draw, 1)
+        record = json.loads(json.dumps(result.record(), allow_nan=False))
+        self.assertEqual(record["peak_inl"]["draw"], 0)
+        self.assertEqual(record["worst_draw_peaks"]["inl"],
+                         {"lsb": 0.5, "draw": 1, "trace": "-I_M", "code": 42})
+        self.assertEqual(record["worst_draw_peaks"]["dnl"],
+                         {"lsb": 0.75, "draw": 1, "trace": "-I_M", "code": 43})
+
+    def test_missing_unstable_out_of_range_and_unresolved_samples(self):
+        drops = np.array([0, 0.15])
+        currents = np.zeros((4, 2, 2, 2, 2, N))
+        currents[:, :, :, 0, 0] = 2e-6
+        currents[:, :, :, 1, 1] = 2e-6
+        # No intersection: J_P = d_P/R + 1 mA for every code.
+        currents[0, :, :, :, 0] = ((drops / LOAD + 1e-3) / N)[:, None, None, None]
+        # The intersection at 50 mV repels perturbations on P.
+        currents[1, :, :, :, 0] = ((2 * drops - 0.05) / (LOAD * N))[:, None, None, None]
+        # Each additional P-selected unit pushes the root towards/out of range.
+        currents[2, :, :, 0, 0] = 4e-6
+        # A missing P-selected measurement on site 495 first affects code 1.
+        currents[3, 0, 0, 0, 0, 495] = np.nan
+        p, m = LoadGrid(drops, drops, currents).solve()
+        result = CaseResult({}, {}, (0, 0))
+        for pd, md in zip(p, m):
+            result.add_draw(pd, md)
+        self.assertEqual(result.draws, 4)
+        self.assertEqual(result.failures, 4)
+        self.assertIsNone(result.worst_draw)
+        self.assertEqual([(draw, code) for draw, code, _ in result.unscored],
+                         [(0, 0), (1, 0), (2, 751), (3, 1)])
+
+    def test_multiple_roots_and_a_continuum_fail_closed(self):
+        # The P residual changes sign twice inside the characterization window.
+        p_drops = np.array([0, 0.075, 0.15])
+        residual = np.array([-0.01, 0.01, -0.01])
+        currents = np.zeros((2, 3, 2, 2, 2, N))
+        currents[0, :, :, :, 0] = ((p_drops - residual) / (LOAD * N))[:, None, None, None]
+        currents[1, :, :, :, 0] = (p_drops / (LOAD * N))[:, None, None, None]
+        currents[:, :, :, :, 1] = 1e-6
+        p, m = LoadGrid(p_drops, [0, 0.15], currents).solve()
+        self.assertTrue(np.isnan(p).all())
+        self.assertTrue(np.isnan(m).all())
+
+    def test_nonpositive_slope_identifies_trace_and_draw(self):
+        p, m = CODES.astype(float), (N - CODES).astype(float)
+        result = CaseResult({}, {}, (0, 0))
+        result.add_draw(p, m)
+        result.add_draw(p, m[::-1])
+        result.add_draw(np.ones_like(p), m)
+        self.assertEqual(result.draws, 3)
+        self.assertEqual(result.failures, 2)
+        self.assertEqual([(i, k) for i, k, _ in result.unscored], [(1, N), (2, N)])
+        self.assertIn("-I_M", result.unscored[0][2])
+        self.assertIn("I_P", result.unscored[1][2])
+        self.assertEqual(result.worst_draw, 0)
+
+    def test_twenty_and_twenty_one_failures_on_the_same_ten_thousand_draws(self):
+        drops = [0, 0.15]
+        good = np.zeros((1, 2, 2, 2, 2, N))
+        unit = 0.002 / N
+        good[:, :, :, 0, 0] = good[:, :, :, 1, 1] = unit
+        bad = np.repeat(good, 21, axis=0)
+        bad[:19, :, :, 0, 0, 495] = np.nan
+        bad[19, :, :, 0, 0, 495] += unit
+        bad[20, :, :, 0, 0, 495] += 0.4995 * unit
+
+        def batches():
+            for start in range(0, DRAWS - len(bad), 100):
+                count = min(100, DRAWS - len(bad) - start)
+                yield np.broadcast_to(good, (count, *good.shape[1:]))
+            yield bad
+
+        xy = np.zeros((N, 2))
+        xy[495] = (15.5, 0)
+        point = {"reference_a": 16 * unit}
+        provenance = {"model": "test v1", "mapping": {"lsb": 495}, "seed": 123}
+        zero, positive = score_point(
+            batches(), p_drops=drops, m_drops=drops, nominal=np.full((2, N), unit),
+            coordinates=xy, point=point, provenance=provenance,
+            gradients=[(0, 0), (0, 1)],
+        )
+        self.assertEqual((zero.failures, positive.failures), (20, 21))
+        self.assertTrue(zero.passed)
+        self.assertFalse(positive.passed)
+        point["reference_a"] *= 1.02
+        provenance["mapping"]["lsb"] = 0
+        for result in (zero, positive):
+            record = result.record()
+            self.assertEqual(record["passed"], result.passed)
+            self.assertEqual(record["passing_draws"], DRAWS - result.failures)
+            self.assertEqual(record["point"], {"reference_a": 16 * unit})
+            self.assertEqual(record["provenance"], {"model": "test v1", "mapping": {"lsb": 495},
+                                                    "seed": 123})
+            self.assertEqual(result.draws, DRAWS)
+            self.assertEqual(result.worst_draw, DRAWS - 2)
+            self.assertEqual(result.peak_dnl.trace, "I_P")
+            self.assertEqual(result.peak_dnl.draw, DRAWS - 2)
+            self.assertEqual([sample[0] for sample in result.unscored],
+                             list(range(DRAWS - 21, DRAWS - 2)))
+
+    def test_incomplete_case_cannot_be_reported(self):
+        with self.assertRaisesRegex(ValueError, "expected 10,000 draws, got 0"):
+            score_point([], p_drops=[0, 0.15], m_drops=[0, 0.15], nominal=np.ones((2, N)),
+                        coordinates=np.zeros((N, 2)), point={}, provenance={})
