@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -40,6 +41,59 @@ class LoadedResponse(unittest.TestCase):
             np.testing.assert_allclose([LOAD * p[0, k], LOAD * m[0, k]], expected,
                                        rtol=0, atol=1e-14)
         self.assertGreater(LOAD * p[0, N], 0.110)
+
+    def test_shared_vertex_checks_the_dynamics_in_each_incident_sector(self):
+        unit = 2.0**-20
+        center = N * unit
+        axis = LOAD * np.array([0, center, 2 * center])
+        currents = np.ma.array(np.zeros((4, 3, 3, 2, 2, N)))
+        currents[..., 0, 0, :] = currents[..., 1, 1, :] = unit
+        for i, x in enumerate((-center, 0, center)):
+            for j, y in enumerate((-center, 0, center)):
+                coupling = 2 * min(max(x, 0), max(y, 0))
+                currents[:, i, j, :, 0, 495] += center + coupling
+                currents[1, i, j, :, 1, 495] += coupling
+                currents[2, i, j, :, 0, 495] -= coupling / 2
+        currents[3, 0, 0, 0, 0, 495] = np.ma.masked
+        # At code 0 the first residual is (x - coupling, y). y decays and
+        # drives x to zero even though one sector's linearization is a saddle.
+        # The second draw has an outward invariant ray along x = y > 0.
+        p, m = LoadGrid(axis, axis, currents).solve()
+        # Half the coupling makes one sector singular, with its only zero at
+        # the vertex. Its zero eigenvector lies outside that sector.
+        for stable in (0, 2):
+            np.testing.assert_allclose(p[stable], center + CODES * unit, rtol=0, atol=1e-16)
+            np.testing.assert_allclose(m[stable], (N - CODES) * unit, rtol=0, atol=1e-16)
+        self.assertTrue(np.isnan(p[1, 0]) and np.isnan(m[1, 0]))
+        self.assertEqual(p[3, 0], center)
+        self.assertTrue(np.isnan(p[3, 1]) and np.isnan(m[3, 1]))
+
+    def test_shared_edge_combines_the_two_half_turns(self):
+        # Dynamics about an interior point on the vertical grid line are
+        # x' = t*x - y, y' = x. Each half turn takes pi / sqrt(1 - t*t/4)
+        # and multiplies the radius by exp(t*time/2).
+        unit = 2.0**-10
+        p_axis, m_axis = LOAD * unit * np.array([0, 1, 2]), LOAD * unit * np.array([0, 2])
+        currents = np.zeros((3, 3, 2, 2, 2, N))
+        for draw, damping in enumerate((-1.5, -0.5, -1.0)):
+            for i, x in enumerate((-unit, 0, unit)):
+                t = damping if x < 0 else 1.0
+                for j, y in enumerate((-unit, unit)):
+                    currents[draw, i, j, :, 0, 495] = unit + (1 + t) * x - y
+                    currents[draw, i, j, :, 1, 495] = unit + y + x
+        # A small code-dependent M injection moves other roots off the edge.
+        currents[..., 0, 1, :] += unit / 2048
+        grid = LoadGrid(p_axis, m_axis, currents)
+        p, m = grid.solve()
+        np.testing.assert_allclose([p[0, 0], m[0, 0]], unit)
+        self.assertTrue(np.isnan(p[1:, 0]).all() and np.isnan(m[1:, 0]).all())
+        # Sub-ulp displacements from the line belong to just one focus.
+        offset = np.zeros((2, N + 1))
+        offset[1, 0] = np.spacing(unit) / 4
+        p, m = grid.solve(offset)
+        np.testing.assert_allclose(p[:, 0], unit)
+        p, m = grid.solve(-offset)
+        self.assertTrue(np.isnan(p[:, 0]).all())
 
     def test_gradient_at_selected_sites_precedes_both_load_equations(self):
         # Use two asymmetric placed coordinates and unequal nominal P/M currents.
@@ -147,8 +201,8 @@ class DrawAccounting(unittest.TestCase):
         good = np.zeros((1, 2, 2, 2, 2, N))
         unit = 0.002 / N
         good[:, :, :, 0, 0] = good[:, :, :, 1, 1] = unit
-        bad = np.repeat(good, 21, axis=0)
-        bad[:19, :, :, 0, 0, 495] = np.nan
+        bad = np.ma.array(np.repeat(good, 21, axis=0))
+        bad[:19, 0, 0, 0, 0, 495] = np.ma.masked
         bad[19, :, :, 0, 0, 495] += unit
         bad[20, :, :, 0, 0, 495] += 0.4995 * unit
 
@@ -183,8 +237,55 @@ class DrawAccounting(unittest.TestCase):
             self.assertEqual(result.worst_draw, DRAWS - 2)
             self.assertEqual(result.peak_dnl.trace, "I_P")
             self.assertEqual(result.peak_dnl.draw, DRAWS - 2)
-            self.assertEqual([sample[0] for sample in result.unscored],
-                             list(range(DRAWS - 21, DRAWS - 2)))
+            self.assertEqual(result.unscored, [(i, 1, "unresolved load point")
+                                               for i in range(DRAWS - 21, DRAWS - 2)])
+
+    @patch("spec.static_yield.DRAWS", 1)
+    def test_half_lsb_and_adjacent_site_currents_through_the_load_solver(self):
+        unit = 2047 * 2.0**-30
+        tie = 3070 * 2.0**-30  # even P steps = 1024, endpoint LSB = 2048
+        currents = np.zeros((1, 2, 2, 2, 2, N))
+        currents[..., 0, 0, :] = currents[..., 1, 1, :] = unit
+        for extent in (0.125, 0.150):
+            for lsb_site, failures in ((np.nextafter(tie, 0), 0), (tie, 0),
+                                       (np.nextafter(tie, np.inf), 1)):
+                with self.subTest(extent=extent, lsb_site=lsb_site):
+                    currents[..., 0, 0, 495] = lsb_site
+                    case, = score_point(
+                        [currents], p_drops=[0, extent], m_drops=[0, extent],
+                        nominal=np.full((2, N), unit), coordinates=np.zeros((N, 2)),
+                        point={}, provenance={}, gradients=[(0, 0)],
+                    )
+                    self.assertEqual(case.unscored, [])
+                    self.assertEqual(case.failures, failures)
+                    if lsb_site == tie:
+                        self.assertEqual(case.peak_dnl.lsb, 0.5)
+                        grid = LoadGrid([0, extent], [0, extent], currents)
+                        p, m = grid.solve()
+                        np.testing.assert_array_equal(p[0], CODES * unit + (CODES % 2) * (tie - unit))
+                        np.testing.assert_array_equal(m[0], (N - CODES) * unit)
+
+    @patch("spec.static_yield.DRAWS", 1)
+    def test_half_lsb_refinement_uses_the_gradient_and_loaded_response(self):
+        q = 2.0**-30
+        currents = np.zeros((1, 2, 2, 2, 2, N))
+        currents[..., 0, 0, :] = currents[..., 1, 1, :] = 2047 * q
+        # Site 0 sinks -d_P/64 in either selection. All P steps and their
+        # endpoint LSB are scaled by 1/(1 + 50/64), a non-dyadic factor.
+        currents[:, 1, :, :, 0, 0] -= 0.125 / 64
+        xy = np.zeros((N, 2))
+        xy[495, 0] = 15.5
+        nominal = np.zeros((2, N))
+        tie = 400 * 1023 * q  # the positive gradient adds 1023*q at the LSB site
+        for site, failures in ((tie, 0), (np.nextafter(tie, np.inf), 1)):
+            nominal[0, 495] = site
+            case, = score_point([currents], p_drops=[0, 0.125], m_drops=[0, 0.125],
+                                nominal=nominal, coordinates=xy, point={}, provenance={},
+                                gradients=[(0, 1)])
+            self.assertEqual(case.unscored, [])
+            self.assertEqual(case.failures, failures)
+            if site == tie:
+                self.assertEqual(case.record()["peak_dnl"]["lsb"], 0.5)
 
     def test_incomplete_case_cannot_be_reported(self):
         with self.assertRaisesRegex(ValueError, "expected 10,000 draws, got 0"):

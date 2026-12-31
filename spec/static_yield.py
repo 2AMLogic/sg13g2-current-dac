@@ -2,13 +2,17 @@
 
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
+from fractions import Fraction
+from functools import cache, partial
 
 import numpy as np
+
+from ._load_stability import fan_settles
 
 
 N = 1023
 CODES = np.arange(N + 1)
-LOAD = 50.0
+LOAD = 50
 _ROUNDOFF = 64 * np.finfo(float).eps
 DRAWS = 10_000
 ACTIVE_SITES = np.delete(CODES, 528)
@@ -33,10 +37,22 @@ SITE_GROUPS = _site_groups()
 _GROUP_ORDER = np.argsort(SITE_GROUPS, kind="stable")
 
 
+def _measurements(values):
+    """Use the same missing-value representation for dense and masked tables."""
+    if np.ma.isMaskedArray(values):
+        return np.ma.asarray(values, dtype=float).filled(np.nan)
+    return np.asarray(values, dtype=float)
+
+
+# Preserve every bit of a binary64 input when refining an ambiguous verdict
+# or deciding which triangles meet at a candidate equilibrium.
+_fractions = np.frompyfunc(Fraction, 1, 1)
+
+
 def _selection_sums(sites, *, select_m):
     """Sum sites on the last axis for each code, including only enabled groups."""
     grouped = np.add.reduceat(sites[..., _GROUP_ORDER], _GROUP_STARTS, axis=-1)
-    binary = np.zeros((*grouped.shape[:-1], 1))
+    binary = np.zeros_like(grouped[..., :1])
     for bit in range(4):
         binary = np.concatenate((binary, binary + grouped[..., bit, None]), axis=-1)
     unary = grouped[..., 4:]
@@ -49,18 +65,22 @@ def _selection_sums(sites, *, select_m):
 
 def gradient_offsets(coordinates, nominal, gradient):
     """Return (pin, code) offsets in A from centered pitches and nominal site A."""
-    xy = np.asarray(coordinates, dtype=float)
-    nominal = np.asarray(nominal, dtype=float)
+    xy = _measurements(coordinates)
+    nominal = _measurements(nominal)
     if xy.shape != (N, 2) or nominal.shape != (2, N):
         raise ValueError("expected (1023, 2) coordinates and (2, 1023) nominal currents")
     if not (np.isfinite(xy).all() and np.isfinite(nominal).all()):
         raise ValueError("coordinates and nominal currents must be finite")
     if gradient not in GRADIENTS:
         raise ValueError("unknown §3 gradient")
+    return _gradient_offsets(xy, nominal, gradient)
+
+
+def _gradient_offsets(xy, nominal, gradient):
     angle, sign = gradient
-    radians = np.deg2rad(angle)
-    direction = np.array([np.cos(radians), np.sin(radians)])
-    fraction = sign * 0.0025 * (xy @ direction) / (15.5 * np.abs(direction).sum())
+    direction = {0: (1, 0), 45: (1, 1), 90: (0, 1), 135: (-1, 1)}[angle]
+    # Normalization cancels the direction's length, and 15.5 / 0.0025 = 6200.
+    fraction = sign * (xy @ direction) / (6200 * sum(map(abs, direction)))
     return np.stack((
         _selection_sums(nominal[0] * fraction, select_m=False),
         _selection_sums(nominal[1] * fraction, select_m=True),
@@ -68,67 +88,92 @@ def gradient_offsets(coordinates, nominal, gradient):
 
 
 def _axis(values):
-    values = np.array(values, dtype=float, copy=True)
+    values = _measurements(values).copy()
     if (values.ndim != 1 or len(values) < 2 or not np.isfinite(values).all()
             or not (np.diff(values) > 0).all()):
         raise ValueError("each pin needs at least two finite, strictly increasing drops")
     return values
 
 
-def _triangle_root(base, along_p, along_m, width, height, target):
+def _triangle_root(base, along_p, along_m, width, height, target, tol):
     """Intersect both affine load lines in one right triangle.
 
     base is the residual at the right angle. The other vertices lie a signed
     width and height away. u and v are fractions along those two edges.
     """
-    a, c = (along_p - base) / width
-    b, d = (along_m - base) / height
+    a, c = along_p - base
+    b, d = along_m - base
     rp, rm = target - base
     det = a * d - b * c
-    # Cramer's rule for the two voltage increments, normalized to edge lengths.
-    det_u = (d * rp - b * rm) / width
-    det_v = (a * rm - c * rp) / height
-    tolerance = _ROUNDOFF * np.maximum(1, abs(a) + abs(b)) * np.maximum(1, abs(c) + abs(d))
+    # Solve directly for barycentric coordinates. This also works over exact
+    # rationals, with tol = 0, including on the diagonal of a rectangle.
+    det_u = d * rp - b * rm
+    det_v = a * rm - c * rp
+    tolerance = (tol * np.maximum(abs(width), abs(a) + abs(b))
+                 * np.maximum(abs(height), abs(c) + abs(d)))
     regular = abs(det) > tolerance
-    divisor = np.where(regular, det, np.nan)
+    divisor = np.where(regular, det, 1)
     u, v = det_u / divisor, det_v / divisor
-    inside = (u >= -_ROUNDOFF) & (v >= -_ROUNDOFF) & (u + v <= 1 + _ROUNDOFF)
+    inside = regular & (u >= -tol) & (v >= -tol) & (u + v <= 1 + tol)
 
-    # Equal pin capacitors settle only if the residual Jacobian has positive
-    # determinant and trace. Retain ambiguity if a singular triangle can
-    # contain the target, even when a neighboring triangle has a regular root.
-    unresolved = inside & ((det <= 0) | (a + d <= 0))
+    # A single Jacobian governs interior roots. At a shared root trajectories
+    # can leave this face, so a non-attracting linear extension needs a fan test.
+    # width and height have opposite signs on both triangles.
+    unstable = inside & ((det >= 0) | (a / width + d / height <= 0))
+    on_edge = (u <= tol) | (v <= tol) | (1 - u - v <= tol)
+    unresolved = unstable & ~on_edge
+    check_boundary = unstable & on_edge
     if not regular.all():
         low = np.minimum(np.minimum(base, along_p), along_m)
         high = np.maximum(np.maximum(base, along_p), along_m)
         in_bounds = ((low <= target) & (target <= high)).all(axis=0)
         near_line = np.maximum(abs(det_u), abs(det_v)) <= abs(det) + tolerance
-        unresolved |= ~regular & in_bounds & near_line
-    return np.clip(u, 0, 1), np.clip(v, 0, 1), inside, unresolved
+        singular_hit = ~regular & in_bounds & near_line
+        if singular_hit.any():
+            # A rank-one face has an isolated solution only at a vertex where
+            # the other two residuals point to the same side of the target.
+            # Every other singular hit is ambiguous (including a whole edge).
+            for vertex, first, second, uv in (
+                (base, along_p, along_m, (0, 0)), (along_p, along_m, base, (1, 0)),
+                (along_m, base, along_p, (0, 1)),
+            ):
+                sole = (singular_hit & (vertex == target).all(axis=0)
+                        & (((first - vertex) * (second - vertex)).sum(axis=0) > 0))
+                u[sole], v[sole] = uv
+                inside |= sole
+                check_boundary |= sole
+                singular_hit &= ~sole
+            unresolved |= singular_hit
+    gain = 0
+    if tol:
+        # Inverse in barycentric coordinates, followed by interpolation of
+        # either pin current. R times each current increment is the voltage
+        # increment minus the corresponding residual increment.
+        inv_u, inv_v = abs(d) + abs(b), abs(c) + abs(a)
+        gain = np.maximum(abs(width - a) * inv_u + abs(b) * inv_v,
+                          abs(c) * inv_u + abs(height - d) * inv_v)
+        gain = np.where(regular, gain / abs(divisor), np.inf)
+        gain = np.max(np.where(inside, gain, 0), axis=-1)
+    return np.clip(u, 0, 1), np.clip(v, 0, 1), inside, unresolved, check_boundary, gain
 
 
-class LoadGrid:
-    """One batch of site tables on common P and M drop axes (volts).
-
-    Currents in amperes have axes (draw, P drop, M drop, selection, pin, site).
-    Both selection and pin use P=0, M=1. Sites follow ACTIVE_SITES. NaN marks
-    missing characterization. Each grid rectangle is split along its rising
-    diagonal for continuous piecewise-affine interpolation of both currents.
-    """
+class _LoadSurface:
+    """Summed two-pin residual on the grid, in binary64 or exact rationals."""
 
     def __init__(self, p_drops, m_drops, currents):
-        self.p_drops, self.m_drops = _axis(p_drops), _axis(m_drops)
-        currents = np.asarray(currents, dtype=float)
-        expected = (len(self.p_drops), len(self.m_drops), 2, 2, N)
-        if currents.ndim != 6 or currents.shape[1:] != expected or not len(currents):
-            raise ValueError(f"expected a nonempty draw batch with trailing shape {expected}")
+        self.p_drops, self.m_drops = p_drops, m_drops
         pin_currents = _selection_sums(currents[:, :, :, 0], select_m=False)
         pin_currents += _selection_sums(currents[:, :, :, 1], select_m=True)
+        self._currents = pin_currents.transpose(1, 2, 3, 0, 4)
         # At a load point the residual d - R J equals the imposed R * offset.
         residual = -LOAD * pin_currents
         residual[:, :, :, 0] += self.p_drops[None, :, None, None]
         residual[:, :, :, 1] += self.m_drops[None, None, :, None]
         self._residual = residual.transpose(1, 2, 3, 0, 4)  # P drop, M drop, pin, draw, code
+        # Missing sites are filled before constructing a rational surface and
+        # their affected codes are restored from the original surface.
+        self.missing = (np.zeros(self._residual.shape[-2:], dtype=bool) if currents.dtype == object
+                        else ~np.isfinite(self._residual).all(axis=(0, 1, 2)))
 
     def _triangles(self):
         """Yield the right-angle vertex and the far end of each leg, in grid indices."""
@@ -137,42 +182,146 @@ class LoadGrid:
                 yield i + 1, j, i, j + 1
                 yield i, j + 1, i + 1, j
 
-    def solve(self, offsets=None):
-        """Return (I_P, I_M) in A, each (draw, code). Unresolved pairs are NaN."""
-        target = np.zeros((2, N + 1)) if offsets is None else LOAD * np.asarray(offsets)
-        if target.shape != (2, N + 1) or not np.isfinite(target).all():
-            raise ValueError("expected finite pin offsets with shape (2, 1024)")
+    def _boundary_settles(self, p, m, draw, code):
+        sectors = []
+        for pi, mi, pj, mj in self._triangles():
+            dp, dm = self.p_drops[pj] - self.p_drops[pi], self.m_drops[mj] - self.m_drops[mi]
+            u, v = (p - self.p_drops[pi]) / dp, (m - self.m_drops[mi]) / dm
+            weights = (1 - u - v, v, u)
+            if min(weights) < 0:
+                continue
+            base = self._residual[pi, mi, :, draw, code]
+            # Equal-capacitor dynamics are minus the residual Jacobian, up to
+            # a positive time scale. Vertices below run counterclockwise.
+            dynamics = np.column_stack(((base - self._residual[pj, mi, :, draw, code]) / dp,
+                                        (base - self._residual[pi, mj, :, draw, code]) / dm)).astype(float)
+            rays = np.array([[-u * dp, -v * dm], [-u * dp, (1 - v) * dm],
+                             [(1 - u) * dp, -v * dm]], dtype=float)
+            for i in range(3):
+                # The opposite barycentric weight is proportional to sector
+                # area. This skips zero rays at a vertex and collinear edges.
+                if weights[i - 1] > 0:
+                    first, last = rays[i], rays[(i + 1) % 3]
+                    sectors.append((first / np.linalg.norm(first), last / np.linalg.norm(last),
+                                    dynamics))
+        return fan_settles(sectors, _ROUNDOFF)
+
+    def intersections(self, offsets, tol):
+        target = LOAD * offsets[:, None, :]
+        if tol and not np.isfinite(target).all():
+            raise ValueError("expected finite pin offsets")
         residual = self._residual
-        unresolved = ~np.isfinite(residual).all(axis=(0, 1, 2))
-        p = np.full(unresolved.shape, np.nan)
-        m = np.full_like(p, np.nan)
+        unresolved = self.missing.copy()
+        boundary = np.zeros_like(unresolved)
+        found = np.zeros_like(unresolved)
+        p = np.zeros(unresolved.shape, dtype=residual.dtype)
+        m = np.zeros_like(p)
+        sensitivity = np.ones(len(p))
+        currents = np.zeros((2, *p.shape), dtype=p.dtype)
         # Adjacent triangles give the same solution on a shared edge or vertex.
-        tol_p = _ROUNDOFF * np.ptp(self.p_drops)
-        tol_m = _ROUNDOFF * np.ptp(self.m_drops)
+        tol_p = tol * np.ptp(self.p_drops)
+        tol_m = tol * np.ptp(self.m_drops)
         for pi, mi, pj, mj in self._triangles():
             width = self.p_drops[pj] - self.p_drops[pi]
             height = self.m_drops[mj] - self.m_drops[mi]
-            u, v, inside, ambiguous = _triangle_root(
+            u, v, inside, ambiguous, check_boundary, gain = _triangle_root(
                 residual[pi, mi], residual[pj, mi], residual[pi, mj],
-                width, height, target[:, None, :],
+                width, height, target, tol,
             )
+            sensitivity = np.maximum(sensitivity, gain)
             dp = self.p_drops[pi] + u * width
             dm = self.m_drops[mi] + v * height
             distinct = (abs(p - dp) > tol_p) | (abs(m - dm) > tol_m)
-            unresolved |= ambiguous | (inside & distinct)
+            unresolved |= ambiguous | (found & inside & distinct)
+            found |= inside
+            boundary |= check_boundary
             np.copyto(p, dp, where=inside)
             np.copyto(m, dm, where=inside)
-        p[unresolved] = m[unresolved] = np.nan
-        return p / LOAD, m / LOAD
+            # Evaluate the measured I–V surface at the root. Reconstructing a
+            # small current by subtracting two large drops loses precision
+            # even for a voltage-independent table.
+            base = self._currents[pi, mi]
+            amps = (base + offsets[:, None, :] + u * (self._currents[pj, mi] - base)
+                    + v * (self._currents[pi, mj] - base))
+            np.copyto(currents, amps, where=inside)
+        if tol:
+            # A root within rounding distance of an edge may actually be
+            # strictly inside a repelling face. Resolve its membership first.
+            sensitivity[boundary.any(axis=1)] = np.inf
+        else:
+            for draw, code in zip(*np.nonzero(boundary & ~unresolved)):
+                unresolved[draw, code] = not self._boundary_settles(
+                    p[draw, code], m[draw, code], draw, code)
+        currents[:, ~found | unresolved] = np.nan
+        return currents[0], currents[1], sensitivity
+
+
+class LoadGrid:
+    """One batch of site tables on common P and M drop axes (volts).
+
+    Currents in amperes have axes (draw, P drop, M drop, selection, pin, site).
+    Both selection and pin use P=0, M=1. Sites follow ACTIVE_SITES. Masked
+    and NaN currents mark missing characterization. Split each grid rectangle
+    along its rising diagonal for piecewise-affine interpolation.
+    """
+
+    def __init__(self, p_drops, m_drops, currents):
+        self.p_drops, self.m_drops = _axis(p_drops), _axis(m_drops)
+        currents = _measurements(currents)
+        expected = (len(self.p_drops), len(self.m_drops), 2, 2, N)
+        if currents.ndim != 6 or currents.shape[1:] != expected or not len(currents):
+            raise ValueError(f"expected a nonempty draw batch with trailing shape {expected}")
+        # A later solve can refine any one draw from its original measurements.
+        self._sites = currents.copy()
+        self._surface = _LoadSurface(self.p_drops, self.m_drops, self._sites)
+        axes = tuple(range(1, currents.ndim))
+        self._site_scale = np.maximum(abs(currents.min(axis=axes)), abs(currents.max(axis=axes)))
+
+    def solve(self, offsets=None):
+        """Return (I_P, I_M) in A, each (draw, code). Unresolved pairs are NaN."""
+        offsets = np.zeros((2, N + 1)) if offsets is None else _measurements(offsets)
+        if offsets.shape != (2, N + 1) or not np.isfinite(offsets).all():
+            raise ValueError("expected finite pin offsets with shape (2, 1024)")
+        p, m, _ = self._bounded_solve(offsets, 0, lambda: _fractions(offsets))
+        return p, m
+
+    def _bounded_solve(self, offsets, gradient_scale, exact_offsets):
+        p, m, sensitivity = self._surface.intersections(offsets, _ROUNDOFF)
+        for draw in np.flatnonzero(np.isinf(sensitivity)):
+            p[draw], m[draw] = self._exact_draw(draw, exact_offsets)
+            sensitivity[draw] = 1  # only the final rounding back to float remains
+        # At most N additions on a site-to-code path. Bound the sum of
+        # absolute terms even for signed site currents or cancelling gradients.
+        # The extra margin covers forming the three vertex residuals, the
+        # 2x2 intersection and converting its barycentric coordinates to amps.
+        axis_scale = max(abs(self.p_drops).max(), abs(self.m_drops).max()) / LOAD
+        scale = axis_scale + N * (self._site_scale + gradient_scale)
+        pin_error = 4 * (N + 32) * np.finfo(float).eps * scale * sensitivity
+        return p, m, pin_error
+
+    def _exact_draw(self, draw, exact_offsets):
+        sites = self._sites[draw]
+        finite = np.isfinite(sites)
+        # Preserve the missing codes even when another code on this draw needs
+        # an exact boundary-stability decision. Fractions require finite input.
+        missing = self._surface.missing[draw]
+        surface = _LoadSurface(_fractions(self.p_drops), _fractions(self.m_drops),
+                               _fractions(np.where(finite, sites, 0)[None]))
+        p, m, _ = surface.intersections(exact_offsets(), 0)
+        p[0, missing] = m[0, missing] = np.nan
+        return p[0], m[0]
 
 
 def endpoint_errors(trace):
     """Return signed INL (codes 0..1023) and DNL (codes 1..1023) in trace LSBs."""
-    trace = np.asarray(trace, dtype=float)
+    return _endpoint_errors(_measurements(trace))
+
+
+def _endpoint_errors(trace):
     if trace.shape != (N + 1,):
         raise ValueError("expected one 1024-code trace")
     slope = (trace[-1] - trace[0]) / N
-    if not np.isfinite(slope) or slope <= 0:
+    if slope <= 0 or (trace.dtype != object and not np.isfinite(slope)):
         raise ValueError("nonpositive or nonfinite endpoint slope")
     return (trace - trace[0]) / slope - CODES, np.diff(trace) / slope - 1
 
@@ -183,6 +332,41 @@ class Peak:
     draw: int
     trace: str
     code: int
+
+    def __post_init__(self):
+        # Rank and grade before rounding. The public dataclass fields, also
+        # used for JSON records, retain their binary64 representation.
+        object.__setattr__(self, "_magnitude", self.lsb)
+        object.__setattr__(self, "lsb", float(self.lsb))
+
+
+class _Unscored(ValueError):
+    """Carries the code and reason used in a case record."""
+
+
+def _draw_peaks(p, m, draw):
+    inls, dnls = [], []
+    for name, trace in (("I_P", p), ("-I_M", -m), ("I_P-I_M", p - m)):
+        try:
+            inl, dnl = _endpoint_errors(trace)
+        except ValueError as error:
+            raise _Unscored(N, f"{name}: {error}") from error
+        for errors, peaks, first in ((inl, inls, 0), (dnl, dnls, 1)):
+            if errors.dtype != object:
+                bad = ~np.isfinite(errors)
+                if bad.any():
+                    raise _Unscored(first + int(bad.argmax()), f"unresolved {name} error")
+            index = int(np.abs(errors).argmax())
+            peaks.append(Peak(abs(errors[index]), draw, name, first + index))
+    return max(inls, key=lambda peak: peak._magnitude), max(dnls, key=lambda peak: peak._magnitude)
+
+
+def _needs_refinement(magnitude, span, pin_error):
+    # Multiply a half-LSB comparison through by the positive endpoint span:
+    # |N*(F[k]-F[j]) - steps*span| <= span/2. With sample error e the two
+    # differences have error <= 2e, and steps <= N. The differential uses
+    # two pins. Include rounding of the endpoint arithmetic itself.
+    return abs(magnitude - 0.5) <= (4 * N + 1) * 2 * pin_error / span + N * _ROUNDOFF
 
 
 @dataclass
@@ -218,7 +402,10 @@ class CaseResult:
 
     def add_draw(self, p, m):
         """Grade one pair of loaded pin traces in code order and retain its diagnostics."""
-        p, m = np.asarray(p, dtype=float), np.asarray(m, dtype=float)
+        p, m = _measurements(p), _measurements(m)
+        self._add_draw(p, m, 0, lambda: (_fractions(p), _fractions(m)))
+
+    def _add_draw(self, p, m, pin_error, refine):
         if p.shape != (N + 1,) or m.shape != (N + 1,):
             raise ValueError("expected two 1024-code pin traces")
         draw = self.draws
@@ -231,31 +418,33 @@ class CaseResult:
             self.unscored.append((draw, int(invalid.argmax()), "unresolved load point"))
             self.failures += 1
             return
-        inls, dnls = [], []
-        for name, trace in (("I_P", p), ("-I_M", -m), ("I_P-I_M", p - m)):
-            try:
-                inl, dnl = endpoint_errors(trace)
-            except ValueError as error:
-                self.unscored.append((draw, N, f"{name}: {error}"))
-                self.failures += 1
-                return
-            for errors, peaks, first in ((inl, inls, 0), (dnl, dnls, 1)):
-                bad = ~np.isfinite(errors)
-                if bad.any():
-                    code = first + int(bad.argmax())
-                    self.unscored.append((draw, code, f"unresolved {name} error"))
-                    self.failures += 1
-                    return
-                index = int(np.abs(errors).argmax())
-                peaks.append(Peak(float(abs(errors[index])), draw, name, first + index))
-        inl = max(inls, key=lambda peak: peak.lsb)
-        dnl = max(dnls, key=lambda peak: peak.lsb)
-        magnitude = max(inl.lsb, dnl.lsb)
-        if self.peak_inl is None or magnitude > max(self.peak_inl.lsb, self.peak_dnl.lsb):
+        # Even supplied, already-loaded traces can lose bits forming P - M.
+        pin_scale = max(abs(p).max(), abs(m).max())
+        pin_error += _ROUNDOFF * pin_scale
+        span = min(p[-1] - p[0], m[0] - m[-1])
+        try:
+            if abs(span) > 4 * pin_error:
+                inl, dnl = _draw_peaks(p, m, draw)
+                uncertain = _needs_refinement(max(inl._magnitude, dnl._magnitude), span, pin_error)
+            else:
+                uncertain = True
+            if uncertain:
+                ep, em = refine()
+                missing = (ep != ep) | (em != em)  # NaN sentinel in rational arrays
+                if missing.any():
+                    raise _Unscored(int(missing.argmax()), "unresolved load point")
+                inl, dnl = _draw_peaks(ep, em, draw)
+        except _Unscored as error:
+            code, reason = error.args
+            self.unscored.append((draw, code, reason))
+            self.failures += 1
+            return
+        magnitude = max(inl._magnitude, dnl._magnitude)
+        if self.peak_inl is None or magnitude > max(self.peak_inl._magnitude, self.peak_dnl._magnitude):
             self.worst_draw_peaks = {"inl": inl, "dnl": dnl}
-        if self.peak_inl is None or self.peak_inl.lsb < inl.lsb:
+        if self.peak_inl is None or self.peak_inl._magnitude < inl._magnitude:
             self.peak_inl = inl
-        if self.peak_dnl is None or self.peak_dnl.lsb < dnl.lsb:
+        if self.peak_dnl is None or self.peak_dnl._magnitude < dnl._magnitude:
             self.peak_dnl = dnl
         self.failures += int(magnitude > 0.5)
 
@@ -273,15 +462,25 @@ def score_point(batches, *, p_drops, m_drops, nominal, coordinates, point, prove
     results = [CaseResult(deepcopy(point), deepcopy(provenance), g) for g in gradients]
     if not results or len({r.gradient for r in results}) != len(results):
         raise ValueError("supply at least one gradient and each only once")
-    offsets = [gradient_offsets(coordinates, nominal, r.gradient) for r in results]
+    # Both precisions must see the same nominal data while draws are streamed.
+    xy, nominal = _measurements(coordinates).copy(), _measurements(nominal).copy()
+    offsets = [gradient_offsets(xy, nominal, r.gradient) for r in results]
+    gradient_scale = abs(xy).max() * abs(nominal).max() / 6200
+
+    @cache
+    def exact_offsets(gradient):
+        return _gradient_offsets(_fractions(xy), _fractions(nominal), gradient)
+
     for batch in batches:
         grid = LoadGrid(p_drops, m_drops, batch)
         if results[0].draws + len(batch) > DRAWS:
             raise ValueError("more than 10,000 draws supplied")
         for result, offset in zip(results, offsets):
-            p, m = grid.solve(offset)
-            for p_draw, m_draw in zip(p, m):
-                result.add_draw(p_draw, m_draw)
+            exact_gradient = partial(exact_offsets, result.gradient)
+            p, m, error = grid._bounded_solve(
+                offset, gradient_scale if result.gradient[1] else 0, exact_gradient)
+            for i in range(len(p)):
+                result._add_draw(p[i], m[i], error[i], partial(grid._exact_draw, i, exact_gradient))
     if results[0].draws != DRAWS:
         raise ValueError(f"expected 10,000 draws, got {results[0].draws}")
     return results

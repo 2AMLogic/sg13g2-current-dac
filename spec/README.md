@@ -50,9 +50,19 @@ The scorer sums the per-site tables by code, splits each voltage-grid rectangle
 along its low/low to high/high diagonal, and interpolates both pin currents
 linearly on each triangle. It solves the two load equations on every triangle.
 A code needs a unique in-range solution that is stable for the two equal pin
-capacitors. A missing characterization value (NaN) makes the codes using that
-site and selection unresolved. For circuit qualification, validate the grid
-resolution and reduced-model errors against loaded simulations as specified in §2.
+capacitors. At a shared edge or vertex, a trajectory can cross triangle
+boundaries. The scorer checks the directions that stay on a ray through the
+root, or the net contraction over a revolution when the trajectory rotates.
+A masked or NaN measurement makes every code using that site and selection
+unresolved.
+
+The 0.5 LSB limit is inclusive. When the estimated roundoff from site sums,
+load-line conditioning and endpoint arithmetic could change the verdict,
+`score_point` repeats the sums, gradient, intersections and endpoint fits with
+exact rationals derived from the supplied binary64 values. Case records report
+peak magnitudes as floating-point numbers. For circuit qualification, validate
+the grid resolution and reduced-model errors against loaded simulations as
+specified in §2.
 
 Each case record contains counts, verdict, and independent case-wide INL and
 DNL peaks in absolute LSB. Each peak identifies its draw (zero-based), trace
