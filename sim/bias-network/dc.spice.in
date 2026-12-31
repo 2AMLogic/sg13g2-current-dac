@@ -1,0 +1,102 @@
+* @ID@: circuit-generated biases, rail operating point and two-pin sweep
+.control
+pre_osdi osdi/psp103.osdi
+pre_osdi osdi/psp103_nqs.osdi
+.endc
+.lib models/cornerMOSlv.lib mos_@CORNER@
+.temp @TEMP@
+.options reltol=1e-6 abstol=1e-14 vntol=1e-8 itl1=500 itl2=250
+.include lsb_cell.spice
+.include bias_network.spice
+Vdd vdd 0 @RAIL@
+Iref 0 iref @IREF@u
+Xbias iref vb vdd 0 bias_network
+Vp p 0 @RAIL@
+Vm m 0 @RAIL@
+Vgp gp 0 @RAIL@
+Vgm gm 0 0
+* The reference node is VCAS. The cell starts with P selected.
+Xcell p m gp gm vb iref 0 lsb_cell
+
+.control
+set wr_singlescale
+set numdgt=15
+op
+let const.vbias = v(vb)
+let const.vcas = v(iref)
+let const.vrx = v(xbias.mid)
+let const.vsrc = v(xcell.mid)
+let const.ip = -i(vp)
+let const.idd = -i(vdd)
+destroy $curplot
+alter Vgp dc = 0
+alter Vgm dc = @RAIL@
+op
+let const.im = -i(vm)
+destroy $curplot
+setplot const
+wrdata bias.dat vbias vcas vrx vsrc ip im idd
+alter Vgp dc = @RAIL@
+alter Vgm dc = 0
+unset appendwrite
+let const.j = 0
+repeat @POINTS@
+  let const.other_pin = @RAIL@ - const.j*@STEP@
+  let const.k = 0
+  repeat @POINTS@
+    let const.selected_pin = @RAIL@ - const.k*@STEP@
+    alter Vp dc = $&const.selected_pin
+    alter Vm dc = $&const.other_pin
+    op
+    let const.vs = v(p)
+    let const.vo = v(m)
+    let const.isel = -i(vp)
+    let const.iother = -i(vm)
+    let const.vmid = v(xcell.mid)
+    let const.vbg = v(vb)
+    let const.vcg = v(iref)
+    destroy $curplot
+    tf i(Vp) Vp
+    let const.gain = transfer_function
+    destroy $curplot
+    setplot const
+    wrdata dc_P.dat vs vo isel iother vmid gain vbg vcg
+    set appendwrite
+    let const.k = const.k + 1
+  end
+  let const.j = const.j + 1
+end
+alter Vgp dc = 0
+alter Vgm dc = @RAIL@
+unset appendwrite
+let const.j = 0
+repeat @POINTS@
+  let const.other_pin = @RAIL@ - const.j*@STEP@
+  let const.k = 0
+  repeat @POINTS@
+    let const.selected_pin = @RAIL@ - const.k*@STEP@
+    alter Vm dc = $&const.selected_pin
+    alter Vp dc = $&const.other_pin
+    op
+    let const.vs = v(m)
+    let const.vo = v(p)
+    let const.isel = -i(vm)
+    let const.iother = -i(vp)
+    let const.vmid = v(xcell.mid)
+    let const.vbg = v(vb)
+    let const.vcg = v(iref)
+    destroy $curplot
+    tf i(Vm) Vm
+    let const.gain = transfer_function
+    destroy $curplot
+    setplot const
+    wrdata dc_M.dat vs vo isel iother vmid gain vbg vcg
+    set appendwrite
+    let const.k = const.k + 1
+  end
+  let const.j = const.j + 1
+end
+echo DONE
+quit
+.endc
+.end

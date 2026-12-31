@@ -1,0 +1,54 @@
+* @ID@: bias loop gain with the full array gate load on VBIAS and VCAS
+.control
+pre_osdi osdi/psp103.osdi
+pre_osdi osdi/psp103_nqs.osdi
+.endc
+.lib models/cornerMOSlv.lib mos_@CORNER@
+.temp @TEMP@
+.options reltol=1e-6 abstol=1e-14 vntol=1e-8 itl1=500 itl2=250
+.include bias_network_open.spice
+Vdd vdd 0 @RAIL@
+Iref 0 iref @IREF@u
+* The follower gate is driven through fg; L closes the loop at DC only.
+Xbias iref vb fg vdd 0 bias_network_open
+Lbreak iref fg 1e12
+Vac ac 0 dc 0 ac 1
+Cbreak ac fg 1
+Cpin iref 0 2p
+* 1023 units of gate load. The 0 V sources read array gate leakage.
+Vga vb ga 0
+Xsrc_load ds ga 0 0 sg13_lv_nmos w=10u l=10u ng=1 m=@SRC_M@
+Vds ds 0 0.2
+Vgc iref gc 0
+Xcas_load dc gc ds 0 sg13_lv_nmos w=2u l=1u ng=1 m=@UNITS@
+Vdc dc 0 @RAIL@
+
+.control
+set wr_singlescale
+set numdgt=15
+op
+let const.ig_vbias = i(vga)
+let const.ig_vcas = i(vgc)
+setplot const
+wrdata gates.dat ig_vbias ig_vcas
+destroy op1
+alter Cpin = 2p
+ac dec 40 1 1g
+wrdata ac_2p.dat v(iref)
+destroy $curplot
+alter Cpin = 20p
+ac dec 40 1 1g
+wrdata ac_20p.dat v(iref)
+destroy $curplot
+alter Cpin = 200p
+ac dec 40 1 1g
+wrdata ac_200p.dat v(iref)
+destroy $curplot
+alter Cpin = 1000p
+ac dec 40 1 1g
+wrdata ac_1000p.dat v(iref)
+destroy $curplot
+echo DONE
+quit
+.endc
+.end

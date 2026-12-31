@@ -1,0 +1,57 @@
+* @ID@: bias-network local mismatch, observed cell held nominal (mm_ok=0)
+.control
+pre_osdi osdi/psp103.osdi
+pre_osdi osdi/psp103_nqs.osdi
+.endc
+.lib models/cornerMOSlv.lib mos_@CORNER@_mismatch
+.temp @TEMP@
+.options reltol=1e-6 abstol=1e-14 vntol=1e-8 itl1=500 itl2=250
+.include lsb_cell_nominal.spice
+.include bias_network.spice
+Vdd vdd 0 @RAIL@
+Iref 0 iref @IREF@u
+Xbias iref vb vdd 0 bias_network
+Vp p 0 @RAIL@
+Vm m 0 @RAIL@
+Vgp gp 0 @RAIL@
+Vgm gm 0 0
+Xcell p m gp gm vb iref 0 lsb_cell_nominal
+
+.control
+set wr_singlescale
+set numdgt=15
+setplot const
+* P at rail, P low, M at rail, M low. Other pin at rail in each state.
+compose p_values values @RAIL@ @LOW@ @RAIL@ @RAIL@
+compose m_values values @RAIL@ @RAIL@ @RAIL@ @LOW@
+compose gp_values values @RAIL@ @RAIL@ 0 0
+compose gm_values values 0 0 @RAIL@ @RAIL@
+setseed @SEED@
+let const.draw = 1
+repeat @DRAWS@
+  reset
+  let const.k = 0
+  repeat 4
+    alter Vp dc = const.p_values[const.k]
+    alter Vm dc = const.m_values[const.k]
+    alter Vgp dc = const.gp_values[const.k]
+    alter Vgm dc = const.gm_values[const.k]
+    op
+    let const.vbias = v(vb)
+    let const.vcas = v(iref)
+    let const.vpp = v(p)
+    let const.vmm = v(m)
+    let const.ip = -i(vp)
+    let const.im = -i(vm)
+    destroy $curplot
+    setplot const
+    wrdata draws.dat draw k vpp vmm vbias vcas ip im
+    set appendwrite
+    let const.k = const.k + 1
+  end
+  let const.draw = const.draw + 1
+end
+echo DONE
+quit
+.endc
+.end
