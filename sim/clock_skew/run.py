@@ -25,6 +25,8 @@ PROCESSES = [f"mos_{c}" for c in ("tt", "ss", "ff", "sf", "fs")]
 TEMPERATURES = [-40, 27, 125]
 RAILS = [1.08, 1.20, 1.32]
 LIMIT_S = 100e-12
+# cornerMOSlv.lib of the pinned PDK revision (sim/README.md).
+MODELS_LIB_SHA256 = "03d505847c880d233b341be115a1e5460edf4d8e9b3e8a7df791a52fa4455d67"
 # Sample walk[0] twice, then launch each change one edge after capture.
 FIRST_LAUNCH = 3
 # The fleet refuses a job bound above 3600 s. One point per job gives each
@@ -236,22 +238,37 @@ def request_identity(request):
     return "sha256:" + digest(json.dumps(definition, sort_keys=True, separators=(",", ":")).encode())
 
 
-def verified_hash(report, corner, expected):
+def worker_receipts(report, corner):
+    """Receipts of the batch job that produced this corner."""
     env = report.get("environment", {})
-    if env.get("netlist_sha256") != expected:
-        return False
     remote = env.get("remote")
     if not remote or env.get("backend", {}).get("resolved") != "batch":
-        return False
+        return []
     # Batch aggregates inherit the top-level environment from one worker.
     # Bind each corner to its own worker receipt, including resumed shards.
     jobs = remote.get("fleet") or remote.get("shards") or [remote]
     job_id = corner.get("job_id")
+    return [job for job in jobs if job and job.get("job_id")
+            and (job["job_id"] == job_id if job_id else len(jobs) == 1)]
+
+
+def verified_hash(report, corner, expected):
+    if report.get("environment", {}).get("netlist_sha256") != expected:
+        return False
     return any(
-        job.get("job_id") and (job["job_id"] == job_id if job_id else len(jobs) == 1)
-        and job.get("netlist_closure_verified_by") == "worker"
+        job.get("netlist_closure_verified_by") == "worker"
         and job.get("runner_netlist_closure") == [{"sha256": expected}]
-        for job in jobs if job
+        for job in worker_receipts(report, corner)
+    )
+
+
+def verified_models(report, corner):
+    """Require the model library the worker executed to be the pinned one."""
+    receipts = worker_receipts(report, corner)
+    return bool(receipts) and all(
+        job.get("runner_models_lib_sha256") == MODELS_LIB_SHA256
+        and (job.get("models_lib_comparison") or {}).get("status") == "match"
+        for job in receipts
     )
 
 
@@ -299,6 +316,9 @@ def load_reports(out, walks, inputs):
                     continue
                 if not verified_hash(report, corner, expected):
                     errors.setdefault(key, []).append(f"{name}: batch worker receipt or netlist SHA-256 missing or mismatched")
+                    continue
+                if not verified_models(report, corner):
+                    errors.setdefault(key, []).append(f"{name}: worker model library SHA-256 missing or mismatched")
                     continue
                 if previous.get("status") == "pass":
                     errors.setdefault(key, []).append(f"{name}: duplicate passing evidence")

@@ -13,12 +13,13 @@ def grade(walk, crossings):
         index = int((time - bench.EDGE0) // bench.PERIOD)
         bins.setdefault(index, []).append(time)
 
-    samples = []
-    for index, code in enumerate(codes):
+    # The drivers retime each capture one edge later, so the last scored gate
+    # launch needs a buffered edge after the last decoder capture.
+    for index in range(len(codes) + 1):
         edges = bins.get(index, [])
         if len(edges) != 1 or edges[0] >= bench.edge(index) + bench.PERIOD / 2:
-            return None, [f"ck: expected one buffered rising edge for capture {index}"]
-        samples.append((edges[0], bench.enables(code)))
+            return None, [f"ck: expected one buffered rising edge in window {index}"]
+    samples = [(bins[index][0], bench.enables(code)) for index, code in enumerate(codes)]
 
     margin, problems = None, []
     for group in bench.GROUPS:

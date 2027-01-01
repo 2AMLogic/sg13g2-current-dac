@@ -9,7 +9,8 @@ from unittest.mock import patch
 from sim.clock_skew import bench, run
 
 
-def fake_corner(walk, late=None, drop=None, extra=None, missing=None, wrong_d=False, gaps=None):
+def fake_corner(walk, late=None, drop=None, extra=None, missing=None, wrong_d=False, gaps=None,
+                drop_clock=None):
     """A capture and launch trace with nominal 20 ps gate skew."""
     events = {g: [] for g in bench.gate_names()}
     events.update({f"d{g}": [] for g in bench.GROUPS})
@@ -38,6 +39,9 @@ def fake_corner(walk, late=None, drop=None, extra=None, missing=None, wrong_d=Fa
     if extra:
         events[extra].extend(((bench.edge(2) + 600e-12, "rise"),
                               (bench.edge(2) + 800e-12, "fall")))
+    events["ck"].append((bench.edge(len(codes)) + 200e-12, "rise"))  # final driver launch
+    if drop_clock is not None:
+        del events["ck"][drop_clock]
     measurements = []
     for name, crossings in events.items():
         if name == missing:
@@ -183,6 +187,15 @@ class GradeTests(unittest.TestCase):
                 self.assertEqual(result["direct"], 368)
                 self.assertTrue(any("d62" in p or "wrong level" in p for p in result["problems"]))
 
+    def test_every_launch_window_needs_a_buffered_clock_edge(self):
+        walk = [0, 1023, 0]
+        # Window 4 launches the last gate change, after the last capture.
+        for window in range(len(walk) + 2):
+            with self.subTest(window=window):
+                problems = run.score_unit(walk, fake_corner(walk, drop_clock=window))[2]
+                self.assertIn(f"ck: expected one buffered rising edge in window {window}", problems)
+        self.assertEqual(self.grade(drop_clock=-1)["verdict"], "ERROR")
+
     def test_missing_walk_is_an_error(self):
         walks = bench.walks()
         corners = {n: fake_corner(w) for n, w in walks.items() if n != "carries_2"}
@@ -200,7 +213,9 @@ class EvidenceTests(unittest.TestCase):
         corner = fake_corner(walk) | {"process": point[0], "temperature_c": point[1],
                                       "supply_v": {"vdd": point[2]}}
         receipt = {"job_id": "A", "netlist_closure_verified_by": "worker",
-                   "runner_netlist_closure": [{"sha256": run.digest(deck)}]}
+                   "runner_netlist_closure": [{"sha256": run.digest(deck)}],
+                   "runner_models_lib_sha256": run.MODELS_LIB_SHA256,
+                   "models_lib_comparison": {"status": "match"}}
         report = dict(environment={"backend": {"resolved": "batch"}, "remote": receipt,
                                    "netlist_sha256": run.digest(deck)}, corners=[corner])
         request = {"netlist": "carries_1.spice", "corners": {
@@ -224,6 +239,17 @@ class EvidenceTests(unittest.TestCase):
             self.assertIn("measurement request mismatch", errors[point][0])
             del request["analysis"]
             inputs[f"{name}.request.json"] = json.dumps(request).encode()
+
+            for field, value in (("runner_models_lib_sha256", run.digest(b"other models")),
+                                 ("runner_models_lib_sha256", None),
+                                 ("models_lib_comparison", {"status": "mismatch"}),
+                                 ("models_lib_comparison", None)):
+                with self.subTest(field=field, value=value):
+                    path.write_text(json.dumps(report | {"environment": report["environment"] | {
+                        "remote": receipt | {field: value}}}))
+                    _, corners, errors = run.load_reports(out, {"carries_1": walk}, inputs)
+                    self.assertNotIn("carries_1", corners.get(point, {}))
+                    self.assertIn("worker model library", errors[point][0])
 
             report["environment"]["backend"]["resolved"] = "local"
             path.write_text(json.dumps(report))

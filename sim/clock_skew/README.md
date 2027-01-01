@@ -45,7 +45,8 @@ next rising clock edge.
 
 ## Grading and evidence
 
-At each capture the grader checks every decoder D level against the expected
+Every launch window, including the one after the last capture, must hold
+exactly one buffered rising clock edge. At each capture the grader checks every decoder D level against the expected
 code at the buffered clock's rising 50% crossing. It reports the shortest
 observed D-to-clock interval at that point. The gate check verifies the
 registered result from every group on the following launch. Skew is the span
@@ -83,6 +84,9 @@ its output directory `<walk>__<suffix>`, keeping `<walk>.spice` in its
 `netlist` field. The record checks the worker SHA-256 against the archived bytes
 for each report and each batch shard that produced a passing result. It also
 checks klt's request identity against the archived measurement definition.
+The worker that produced each passing result must also report the pinned
+`cornerMOSlv.lib` SHA-256 as the library it executed, with a matching
+comparison. This receipt does not hash the files that library includes.
 
 ## Replay
 
@@ -100,7 +104,8 @@ python3 -m sim.clock_skew.run record sim/clock_skew/_build/run
 ```
 
 Each walk at each PVT point is one fleet job, limited to 3600 s. A full walk has not yet
-been shown to finish within that limit. A batch submission that fails is
+been shown to finish within that limit. Linear scaling from the 85 ns local spot
+run (277 s) suggests the longer walks will exceed it. A batch submission that fails is
 reported; do not run the grid on the submitting host instead.
 
 To debug one corner, copy a request, keep one process, temperature and rail,
