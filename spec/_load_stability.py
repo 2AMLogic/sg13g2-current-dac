@@ -34,18 +34,22 @@ def _transit_time(matrix, start, end):
     return atanh(w / z) / w
 
 
-def fan_settles(sectors, tol):
-    """Test local attraction on the incident angular sectors of an interior root.
+def fan_settles(sectors, tol, bounded=False):
+    """Test local attraction on the incident angular sectors of a root.
 
     With an invariant ray the angle cannot cross it. Every trajectory then
     stays on a ray or approaches one, so every ray eigenvalue must be negative.
     Otherwise the angle makes complete turns. Over one revolution the radius
     multiplier squared is exp(integral(divergence dt)), by area evolution
     (angular speed agrees at each shared ray).
+
+    A bounded root lies on the edge of the characterized domain. The caller
+    has checked that no trajectory leaves it, so the angle stays in the fan
+    and approaches an invariant ray without completing a revolution.
     """
     turn = fsum(atan2(_cross(s, e), s @ e) for s, e, _ in sectors)
-    if abs(turn - 2 * pi) > tol * len(sectors):
-        return False  # outer grid boundary with an uncertified incident face
+    if not bounded and abs(turn - 2 * pi) > tol * len(sectors):
+        return False  # an incident face is absent
 
     invariant = False
     for start, end, matrix in sectors:
@@ -56,10 +60,10 @@ def fan_settles(sectors, tol):
             ray = ray.real
             if _in_sector(ray, start, end, tol) or _in_sector(-ray, start, end, tol):
                 invariant = True
-                if value.real >= 0:
+                if value.real >= -tol * abs(matrix).max():
                     return False
-    if invariant:
-        return True
+    if invariant or bounded:
+        return invariant
 
     gains = []
     for start, end, matrix in sectors:

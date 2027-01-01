@@ -95,6 +95,56 @@ class LoadedResponse(unittest.TestCase):
         p, m = grid.solve(-offset)
         self.assertTrue(np.isnan(p[:, 0]).all())
 
+    def test_neutral_trace_is_certified_against_roundoff(self):
+        # x = d_P/50, y = d_M/50. About every code's root, x' = -y and y' = x,
+        # so nothing decays although binary64 gives some traces a negative sign.
+        span, step = 2.0**-9, 2.0**-22
+        currents = np.zeros((1, 2, 2, 2, 2, N))
+        for i, x in enumerate((0, span)):
+            for j, y in enumerate((0, span)):
+                currents[0, i, j, :, :, 0] = np.array([x - y, x + y])
+        currents[..., 1] = [0.0009, -0.0011]
+        currents[:, :, :, 0] -= step
+        p, m = LoadGrid([0, LOAD * span], [0, LOAD * span], currents).solve()
+        self.assertTrue(np.isnan(p).all() and np.isnan(m).all())
+
+    def test_membership_at_an_outer_grid_limit_is_exact(self):
+        unit = 2.0**-19
+        full = LOAD * N * unit
+        currents = np.zeros((1, 2, 2, 2, 2, N))
+        currents[..., 0, 0, :] = currents[..., 1, 1, :] = unit
+        for limit, inside in ((np.nextafter(full, 0), False), (full, True),
+                              (np.nextafter(full, np.inf), True)):
+            for pin in (0, 1):
+                with self.subTest(limit=limit, pin=pin):
+                    axes = [[0, 0.125], [0, 0.125]]
+                    axes[pin] = [0, limit]
+                    p, m = LoadGrid(*axes, currents).solve()
+                    code = (N, 0)[pin]
+                    self.assertEqual(np.isfinite(p[0, code]), inside)
+                    self.assertEqual(np.isfinite(m[0, code]), inside)
+                    self.assertTrue(np.isfinite(p[0, 1:N]).all())
+
+    def test_rail_root_settles_inside_the_characterized_domain(self):
+        # x = d_P/50 >= 0, y = d_M/50 - full. At code 0 the root is on the
+        # x = 0 limit, y decays and drives x to zero.
+        unit = 2.0**-20
+        full = N * unit
+        axis = LOAD * np.array([0, full, 2 * full])
+        currents = np.zeros((3, 3, 3, 2, 2, N))
+        currents[..., 0, 0, :] = currents[..., 1, 1, :] = unit
+        for i, x in enumerate((0, full, 2 * full)):
+            for j, y in enumerate((-full, 0, full)):
+                currents[:, i, j, :, 0, 495] += 2 * min(x, max(y, 0))
+                # Push the flow out across the limit on the second draw, and
+                # repel along it on the third.
+                currents[1, i, j, :, 0, 495] -= abs(y) / 2
+                currents[2, i, j, :, 1, 495] += 2 * y
+        p, m = LoadGrid(axis, axis, currents).solve()
+        np.testing.assert_allclose(p[0], CODES * unit, rtol=0, atol=1e-16)
+        np.testing.assert_allclose(m[0], (N - CODES) * unit, rtol=0, atol=1e-16)
+        self.assertTrue(np.isnan(p[1:, 0]).all() and np.isnan(m[1:, 0]).all())
+
     def test_gradient_at_selected_sites_precedes_both_load_equations(self):
         # Use two asymmetric placed coordinates and unequal nominal P/M currents.
         # At code 1 only site 495 selects P. At code 2 its selection and that

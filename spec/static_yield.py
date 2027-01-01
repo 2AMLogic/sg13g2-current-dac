@@ -95,11 +95,12 @@ def _axis(values):
     return values
 
 
-def _triangle_root(base, along_p, along_m, width, height, target, tol):
+def _triangle_root(base, along_p, along_m, width, height, target, tol, noise=0):
     """Intersect both affine load lines in one right triangle.
 
     base is the residual at the right angle. The other vertices lie a signed
     width and height away. u and v are fractions along those two edges.
+    noise bounds the roundoff in each binary64 residual.
     """
     a, c = along_p - base
     b, d = along_m - base
@@ -119,7 +120,14 @@ def _triangle_root(base, along_p, along_m, width, height, target, tol):
     # A single Jacobian governs interior roots. At a shared root trajectories
     # can leave this face, so a non-attracting linear extension needs a fan test.
     # width and height have opposite signs on both triangles.
-    unstable = inside & ((det >= 0) | (a / width + d / height <= 0))
+    trace = a / width + d / height
+    unstable = inside & ((det >= 0) | (trace <= 0))
+    # Either sign decides stability, so both must stand clear of roundoff.
+    uncertain = False
+    if tol:
+        uncertain = inside & (
+            (abs(det) <= 4 * noise * (abs(a) + abs(b) + abs(c) + abs(d)))
+            | (abs(trace) <= 4 * noise * (1 / abs(width) + 1 / abs(height))))
     on_edge = (u <= tol) | (v <= tol) | (1 - u - v <= tol)
     unresolved = unstable & ~on_edge
     check_boundary = unstable & on_edge
@@ -154,7 +162,7 @@ def _triangle_root(base, along_p, along_m, width, height, target, tol):
                           abs(c) * inv_u + abs(height - d) * inv_v)
         gain = np.where(regular, gain / abs(divisor), np.inf)
         gain = np.max(np.where(inside, gain, 0), axis=-1)
-    return np.clip(u, 0, 1), np.clip(v, 0, 1), inside, unresolved, check_boundary, gain
+    return u, v, inside, unresolved, check_boundary, uncertain, gain
 
 
 class _LoadSurface:
@@ -204,9 +212,22 @@ class _LoadSurface:
                     first, last = rays[i], rays[(i + 1) % 3]
                     sectors.append((first / np.linalg.norm(first), last / np.linalg.norm(last),
                                     dynamics))
-        return fan_settles(sectors, _ROUNDOFF)
+        # On an outer limit the fan covers only part of a turn. Trajectories
+        # must not leave through the rays that lie along that limit.
+        bounded = False
+        for pin, (root, drops) in enumerate(((p, self.p_drops), (m, self.m_drops))):
+            for limit, inward in ((drops[0], 1), (drops[-1], -1)):
+                if root != limit:
+                    continue
+                bounded = True
+                for first, last, dynamics in sectors:
+                    slack = _ROUNDOFF * abs(dynamics).max()
+                    for ray in (first, last):
+                        if ray[pin] == 0 and inward * (dynamics @ ray)[pin] < -slack:
+                            return False
+        return fan_settles(sectors, _ROUNDOFF, bounded)
 
-    def intersections(self, offsets, tol):
+    def intersections(self, offsets, tol, noise=0):
         target = LOAD * offsets[:, None, :]
         if tol and not np.isfinite(target).all():
             raise ValueError("expected finite pin offsets")
@@ -214,6 +235,8 @@ class _LoadSurface:
         unresolved = self.missing.copy()
         boundary = np.zeros_like(unresolved)
         found = np.zeros_like(unresolved)
+        # Binary64 decisions that only the exact surface can settle.
+        doubtful = np.zeros_like(unresolved)
         p = np.zeros(unresolved.shape, dtype=residual.dtype)
         m = np.zeros_like(p)
         sensitivity = np.ones(len(p))
@@ -224,10 +247,18 @@ class _LoadSurface:
         for pi, mi, pj, mj in self._triangles():
             width = self.p_drops[pj] - self.p_drops[pi]
             height = self.m_drops[mj] - self.m_drops[mi]
-            u, v, inside, ambiguous, check_boundary, gain = _triangle_root(
+            u, v, inside, ambiguous, check_boundary, uncertain, gain = _triangle_root(
                 residual[pi, mi], residual[pj, mi], residual[pi, mj],
-                width, height, target, tol,
+                width, height, target, tol, noise,
             )
+            doubtful |= uncertain
+            if tol:
+                # The barycentric tolerance also admits points just past an
+                # outer grid limit.
+                for root, drops in ((self.p_drops[pi] + u * width, self.p_drops),
+                                    (self.m_drops[mi] + v * height, self.m_drops)):
+                    doubtful |= inside & ((root < drops[0]) | (root > drops[-1]))
+            u, v = np.clip(u, 0, 1), np.clip(v, 0, 1)
             sensitivity = np.maximum(sensitivity, gain)
             dp = self.p_drops[pi] + u * width
             dm = self.m_drops[mi] + v * height
@@ -247,7 +278,7 @@ class _LoadSurface:
         if tol:
             # A root within rounding distance of an edge may actually be
             # strictly inside a repelling face. Resolve its membership first.
-            sensitivity[boundary.any(axis=1)] = np.inf
+            sensitivity[(boundary | doubtful).any(axis=1)] = np.inf
         else:
             for draw, code in zip(*np.nonzero(boundary & ~unresolved)):
                 unresolved[draw, code] = not self._boundary_settles(
@@ -274,8 +305,13 @@ class LoadGrid:
         # A later solve can refine any one draw from its original measurements.
         self._sites = currents.copy()
         self._surface = _LoadSurface(self.p_drops, self.m_drops, self._sites)
-        axes = tuple(range(1, currents.ndim))
-        self._site_scale = np.maximum(abs(currents.min(axis=axes)), abs(currents.max(axis=axes)))
+        # Largest magnitude of each site over the grid, ignoring missing values.
+        sites = np.fmax(abs(np.fmin.reduce(self._sites, axis=(1, 2))),
+                        abs(np.fmax.reduce(self._sites, axis=(1, 2))))
+        self._site_scale = np.fmax.reduce(sites, axis=(1, 2, 3))
+        # (draw, pin, code) sum of the magnitudes that enter each pin current.
+        self._terms = (_selection_sums(sites[:, 0], select_m=False)
+                       + _selection_sums(sites[:, 1], select_m=True))
 
     def solve(self, offsets=None):
         """Return (I_P, I_M) in A, each (draw, code). Unresolved pairs are NaN."""
@@ -286,7 +322,18 @@ class LoadGrid:
         return p, m
 
     def _bounded_solve(self, offsets, gradient_scale, exact_offsets):
-        p, m, sensitivity = self._surface.intersections(offsets, _ROUNDOFF)
+        axis_drop = max(abs(self.p_drops).max(), abs(self.m_drops).max())
+        eps = np.finfo(float).eps
+        noise = (N + 32) * eps * (axis_drop + LOAD * N * self._site_scale)
+        p, m, sensitivity = self._surface.intersections(offsets, _ROUNDOFF, noise[:, None])
+        # Membership at an outer grid limit needs exact sums when roundoff
+        # reaches it. The bound follows each code's own terms, so a code with
+        # no current sits on a zero-volt limit without any ambiguity.
+        for pin, (trace, drops) in enumerate(((p, self.p_drops), (m, self.m_drops))):
+            margin = 4 * (N + 32) * eps * LOAD * (self._terms[:, pin] + abs(offsets[pin]))
+            margin *= np.where(np.isfinite(sensitivity), sensitivity, 1)[:, None]
+            near = (LOAD * trace - drops[0] < margin) | (drops[-1] - LOAD * trace < margin)
+            sensitivity[near.any(axis=1)] = np.inf
         for draw in np.flatnonzero(np.isinf(sensitivity)):
             p[draw], m[draw] = self._exact_draw(draw, exact_offsets)
             sensitivity[draw] = 1  # only the final rounding back to float remains
@@ -294,9 +341,8 @@ class LoadGrid:
         # absolute terms even for signed site currents or cancelling gradients.
         # The extra margin covers forming the three vertex residuals, the
         # 2x2 intersection and converting its barycentric coordinates to amps.
-        axis_scale = max(abs(self.p_drops).max(), abs(self.m_drops).max()) / LOAD
-        scale = axis_scale + N * (self._site_scale + gradient_scale)
-        pin_error = 4 * (N + 32) * np.finfo(float).eps * scale * sensitivity
+        scale = axis_drop / LOAD + N * (self._site_scale + gradient_scale)
+        pin_error = 4 * (N + 32) * eps * scale * sensitivity
         return p, m, pin_error
 
     def _exact_draw(self, draw, exact_offsets):

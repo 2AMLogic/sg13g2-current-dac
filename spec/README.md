@@ -53,6 +53,9 @@ A code needs a unique in-range solution that is stable for the two equal pin
 capacitors. At a shared edge or vertex, a trajectory can cross triangle
 boundaries. The scorer checks the directions that stay on a ray through the
 root, or the net contraction over a revolution when the trajectory rotates.
+On an outer grid limit, trajectories must also stay inside the characterized
+voltages. When roundoff could decide grid membership or the sign of the
+Jacobian's trace or determinant, the draw is solved in exact rationals.
 A masked or NaN measurement makes every code using that site and selection
 unresolved.
 
