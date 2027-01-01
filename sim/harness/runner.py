@@ -247,6 +247,20 @@ def parse_measurements(text: str) -> dict[str, float]:
     return found
 
 
+def numeric_rows(path: Path | str, columns: int):
+    """Lazily yield the rows of a whitespace-separated ``wrdata`` file.
+
+    Raises :class:`ValueError` naming ``path:line`` for a row that does not
+    have ``columns`` values or holds a nonfinite one.
+    """
+    with Path(path).open() as stream:
+        for number, line in enumerate(stream, 1):
+            row = tuple(map(float, line.split()))
+            if len(row) != columns or not all(map(math.isfinite, row)):
+                raise ValueError(f"{path}:{number}: incomplete or nonfinite data")
+            yield row
+
+
 def _timeout_stream(data) -> str:
     """Normalize a TimeoutExpired stream (bytes, str or None) to text."""
     if data is None:

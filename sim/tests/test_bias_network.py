@@ -26,6 +26,19 @@ class BiasNetworkTest(unittest.TestCase):
         self.assertEqual(len(set(grid)), 135)
         self.assertEqual([len({case[i] for case in grid}) for i in range(4)], [5, 3, 3, 3])
 
+    def test_numeric_rows_stream_and_name_the_bad_line(self):
+        path = self.directory / "rows.dat"
+        for bad in ("3", "3 4 5", "", "3 nan", "inf 4"):
+            self.write(path.name, ["1 2", bad])
+            rows = bias.numeric_rows(str(path), 2)
+            with self.subTest(bad=bad):
+                self.assertEqual(next(rows), (1.0, 2.0))
+                with self.assertRaises(ValueError) as caught:
+                    next(rows)
+                self.assertEqual(str(caught.exception), f"{path}:2: incomplete or nonfinite data")
+        self.write(path.name, ["1 2", "3 4"])
+        self.assertEqual(list(bias.numeric_rows(path, 2)), [(1.0, 2.0), (3.0, 4.0)])
+
     def test_dc_sweep(self):
         good = "0 1.2 1.2 2e-6 1e-12 0.2 -2e-9 0.15 0.55"
         parse = lambda: list(bias.dc_points(self.directory, 1.2, "P"))

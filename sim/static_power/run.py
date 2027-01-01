@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from sim.harness import toolchain
 from sim.harness.pdk import find_pdk
-from sim.harness.runner import ngspice_version
+from sim.harness.runner import ngspice_version, numeric_rows
 from sim.static_power import decoder
 
 bias = import_module("sim.bias-network.run")
@@ -50,7 +50,7 @@ def operating_point(work, template, case, selection, explicit=False):
     if (result.returncode or "DONE" not in result.stdout.splitlines() or
             any(bias.SIM_ERROR.search(line.strip()) for line in result.stdout.splitlines())):
         raise RuntimeError(f"{case} {selection}: {result.stdout}")
-    (row,) = bias.numeric_rows(output, 1 + len(MEASUREMENTS))
+    (row,) = numeric_rows(output, 1 + len(MEASUREMENTS))
     op = dict(zip(MEASUREMENTS, row[1:], strict=True))
     for q in ("p", "m"):
         if abs(rail - op[q + "_v"] - 50 * op[q + "_a"]) > 1e-8:

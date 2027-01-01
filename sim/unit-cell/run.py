@@ -24,7 +24,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 from sim.harness import report, toolchain
 from sim.harness.pdk import find_pdk
-from sim.harness.runner import ngspice_version
+from sim.harness.runner import ngspice_version, numeric_rows
 
 CORNERS = ("tt", "ss", "ff", "sf", "fs")
 TEMPS = (-40, 27, 125)
@@ -88,15 +88,6 @@ pre_osdi ../osdi/psp103_nqs.osdi
     if result.returncode or re.search(r"(?im)^\s*(error|fatal)\b|simulation\(s\) aborted",
                                       log.read_text()):
         raise RuntimeError(f"ngspice failed, see {log}")
-
-
-def numeric_rows(path, columns):
-    with path.open() as stream:
-        for index, line in enumerate(stream, 1):
-            row = tuple(map(float, line.split()))
-            if len(row) != columns or not all(map(math.isfinite, row)):
-                raise ValueError(f"{path}:{index}: incomplete or nonfinite data")
-            yield row
 
 
 def dc_points(directory, rail, selection):
@@ -251,7 +242,8 @@ def main():
     source, cascode, area, xschem = netlist(work, pdk)
     templates = {key: (HERE / f"{key}.spice.in").read_text() for key in ("dc", "bias", "mismatch")}
     inputs = [ROOT / "design/lsb_cell.sch", ROOT / "design/lsb_cell.sym",
-              Path(__file__).resolve(), *sorted(HERE.glob("*.spice.in"))]
+              Path(__file__).resolve(), ROOT / "sim/harness/runner.py",
+              *sorted(HERE.glob("*.spice.in"))]
     provenance = dict(fixture=git,
         input_sha256={str(p.relative_to(ROOT)): checksum(p) for p in inputs},
         netlist_sha256=checksum(work / "lsb_cell.spice"),
