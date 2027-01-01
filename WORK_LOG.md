@@ -10,6 +10,22 @@ Entries are grouped by date, newest first. Each entry references the merged PR o
 
 ## Entries
 
+### 2027-01-01
+
+- **PR #26**: Share ngspice numeric row validation across runners
+- **PR #23**: Score DAC static yield from coupled per-site I–V responses
+- **Issue #25** (closed): Share ngspice numeric row validation across the unit-cell, bias-network and static-power runners
+- **Issue #21** (closed): Build a loaded I-V static-yield scorer for the DAC and pass the spec section 3 regressions
+
+### 2026-12-31
+
+- **PR #17**: Record static bias and leakage at both full-scale endpoints
+- **PR #14**: Reference receiver and VBIAS/VCAS replica bias network, with characterization
+- **PR #12**: spec: ratify unit-cell targets; substantiate the DAC macro area with a floorplan
+- **Issue #16** (closed): Record the bias-and-leakage power term that keeps the power row proposed
+- **Issue #13** (closed): Design and characterize the on-macro reference divider and VBIAS/VCAS replica bias network
+- **Issue #8** (closed): Review DAC unit-cell targets and substantiate the macro-area bound
+
 ### 2026-12-30
 
 - **PR #10**: feat: size and characterize the SG13G2 LSB steering cell
