@@ -2,12 +2,12 @@
 
 This transistor-level transient measures skew from the macro `clk` pin to all
 switch gates against the 100 ps limit in [target spec §1](../../spec/target-spec.md#1-pins-clock-and-qualification-corners).
-**The 100 ps limit is not yet verified over PVT.** No point of the current
-bench has qualifying evidence. Dated results are under [records/](records/).
-The [full-bench record](records/20270101-012534-d966743.md) holds the
-incomplete grid and the spot checks. The [reduced-bench
-record](records/20270101-004027-5c1fe88.md), with its 45 of 45 pass, is
-[superseded](records/20270101-021000-223e0a0.md).
+**The 100 ps limit is not yet verified over PVT.** The
+[latest fleet attempt](records/20270101-030737-c51ff9a.md) records 45
+incomplete points. It also reports a single-corner diagnostic with sampling
+bounds at two timesteps. The [earlier full-circuit spot checks](records/20270101-012534-d966743.md)
+cover eight PVT points. The [reduced-bench result](records/20270101-004027-5c1fe88.md)
+was [superseded](records/20270101-021000-223e0a0.md).
 
 ## Circuit
 
