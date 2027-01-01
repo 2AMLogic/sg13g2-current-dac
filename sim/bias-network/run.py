@@ -31,6 +31,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 from sim.harness import report, toolchain
 from sim.harness.pdk import find_pdk
+from sim.harness.runner import numeric_rows
 
 CORNERS = ("tt", "ss", "ff", "sf", "fs")
 TEMPS = (-40, 27, 125)
@@ -205,15 +206,6 @@ def render(work, pdk, receiver_model="physical"):
                "options": {"max_workers": 8, "ngspice_init": ["set num_threads=1"]},
                "batch": {"job_timeout_s": 3600, "max_units_per_job": 81}}
     (work / "request.json").write_text(json.dumps(request, indent=1) + "\n")
-
-
-def numeric_rows(path, columns):
-    with Path(path).open() as stream:
-        for number, line in enumerate(stream, 1):
-            row = tuple(map(float, line.split()))
-            if len(row) != columns or not all(map(math.isfinite, row)):
-                raise ValueError(f"{path}:{number}: incomplete or nonfinite data")
-            yield row
 
 
 def close(a, b, tol=1e-9):
@@ -583,6 +575,7 @@ def main():
     git = report.git_provenance(ROOT)
     render(work, pdk, args.receiver_model)
     inputs = [*sorted((ROOT / "design").glob("*.s[cy][hm]")), Path(__file__).resolve(),
+              ROOT / "sim/harness/runner.py",
               *sorted(HERE.glob("*.spice.in"))]
     provenance = dict(
         fixture=git,
