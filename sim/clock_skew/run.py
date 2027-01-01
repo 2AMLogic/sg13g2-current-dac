@@ -343,8 +343,11 @@ def render_record(name, graded, provenance, note, delays, check):
     jobs = []
     for walk, facts in provenance["worker"].items():
         remote = facts.get("remote") or {}
-        ids = remote.get("job_ids") or [remote.get("job_id")]
-        jobs.append(f"- `{walk}`: netlist SHA-256 `{provenance['netlist_sha256'][walk + '.spice']}`, "
+        ids = (remote.get("job_ids")
+               or [j["job_id"] for j in remote.get("fleet") or remote.get("shards") or [] if j]
+               or [remote.get("job_id")])
+        ids = [i for i in ids if i] or ["not echoed by the resumed report"]
+        jobs.append(f"- `{walk}`: netlist SHA-256 `{provenance['netlist_sha256'][walk.split('_')[0] + '.spice']}`, "
                     f"ngspice {facts.get('engine_version')}, job(s) {', '.join(map(str, ids))}")
     lines += [
         "", "## Method and coverage", "",
@@ -356,8 +359,8 @@ def render_record(name, graded, provenance, note, delays, check):
         f"[netlists and requests]({name}/netlists.tar.gz) · [klt reports]({name}/reports.json.gz) · "
         f"[hashes and environment]({name}/provenance.json)", "",
         "## Provenance", "",
-        f"PDK {provenance['pdk_local']['name']} {provenance['pdk_local']['version']} "
-        f"(IHP Open PDK v0.3.0 install); client {provenance['klt_client']}.", "", *jobs, "",
+        f"IHP Open PDK v0.3.0 install of {provenance['pdk_local']['variant']} (not a Git checkout; "
+        f"model SHA-256 values are in the provenance file); client {provenance['klt_client']}.", "", *jobs, "",
         "## Replay", "", "```sh",
         "export PDK_ROOT=<pdk root> PDK=ihp-sg13g2",
         "python3 -m sim.clock_skew.run render sim/clock_skew/_build/run",

@@ -4,6 +4,7 @@ Transistor-level transient from the macro `clk` and `code[9:0]` pins to every
 switch gate, against the 100 ps limit in
 [target spec §1](../../spec/target-spec.md#1-pins-clock-and-qualification-corners).
 Results are dated files under `records/`.
+Latest: [20270101-004027-5c1fe88](records/20270101-004027-5c1fe88.md), 45 of 45 points pass, largest skew 35.3 ps.
 
 ## Circuit
 
