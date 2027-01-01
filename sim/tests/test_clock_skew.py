@@ -96,6 +96,11 @@ class BenchTests(unittest.TestCase):
             self.assertEqual(float(width) * int(count), 15)
 
 
+    def test_batch_jobs_stay_within_the_fleet_ceiling(self):
+        self.assertLessEqual(run.BATCH["job_timeout_s"], 3600)
+        self.assertEqual(run.BATCH["max_units_per_job"], 1)
+
+
 class GradeTests(unittest.TestCase):
     def grade(self, **fault):
         walks = bench.walks()

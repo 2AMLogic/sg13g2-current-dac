@@ -27,6 +27,9 @@ RAILS = [1.08, 1.20, 1.32]
 LIMIT_S = 100e-12
 # Sample walk[0] twice, then launch each change one edge after capture.
 FIRST_LAUNCH = 3
+# The fleet refuses a job bound above 3600 s. One point per job gives each
+# transient the whole bound.
+BATCH = {"max_units_per_job": 1, "job_timeout_s": 3600}
 
 
 def render(out):
@@ -36,8 +39,7 @@ def render(out):
     for name, walk in bench.walks().items():
         (out / f"{name}.spice").write_text(bench.testbench(walk, texts, pdk))
         request = bench.request(f"{name}.spice", walk, PROCESSES, TEMPERATURES, RAILS)
-        request["batch"] = {"max_units_per_job": 8, "job_timeout_s": 10800}
-        request["options"]["max_workers"] = 16
+        request["batch"] = dict(BATCH)
         (out / f"{name}.request.json").write_text(json.dumps(request, indent=1) + "\n")
 
 

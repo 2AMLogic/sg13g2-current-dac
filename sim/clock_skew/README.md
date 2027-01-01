@@ -2,10 +2,12 @@
 
 This transistor-level transient measures skew from the macro `clk` pin to all
 switch gates against the 100 ps limit in [target spec §1](../../spec/target-spec.md#1-pins-clock-and-qualification-corners).
-Dated results are under [records/](records/). The [full-bench rerun](records/20270101-012534-d966743.md) records the available grid and spot evidence.
-The [original reduced-bench
-record](records/20270101-004027-5c1fe88.md) describes the earlier circuit and
-coverage.
+**The 100 ps limit is not yet verified over PVT.** No point of the current
+bench has qualifying evidence. Dated results are under [records/](records/).
+The [full-bench record](records/20270101-012534-d966743.md) holds the
+incomplete grid and the spot checks. The [reduced-bench
+record](records/20270101-004027-5c1fe88.md), with its 45 of 45 pass, is
+[superseded](records/20270101-021000-223e0a0.md).
 
 ## Circuit
 
@@ -77,17 +79,13 @@ klt sim --batch-set sim/clock_skew/_build/run/*.request.json \
 python3 -m sim.clock_skew.run record sim/clock_skew/_build/run
 ```
 
-On a local host, run each request with klt's local parallel backend and put
-its report in the same output directory structure.
+Each PVT point is one fleet job, limited to 3600 s. A full walk has not yet
+been shown to finish within that limit. A batch submission that fails is
+reported; do not run the grid on the submitting host instead.
+
+To debug one corner, copy a request, keep one process, temperature and rail,
+and run it with `--backend local`. Such a run does not qualify the grid.
 
 ```sh
-sweep=sim/clock_skew/_build/run
-for request in "$sweep"/*.request.json
-do
-  name=$(basename "$request" .request.json)
-  mkdir -p "$sweep/out/$name"
-  klt sim "$request" --backend local-parallel --report-out "$sweep/out/$name/report.json"
-done
-python3 -m sim.clock_skew.run record "$sweep"
 python3 -m unittest sim.tests.test_clock_skew
 ```
