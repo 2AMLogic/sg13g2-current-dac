@@ -52,24 +52,44 @@ registered result from every group on the following launch. Skew is the span
 of the final 50%-rail crossings over all changing gates. Gate crossing times
 are relative to the rising macro clock's 50%-rail crossing.
 
-A point passes only when all four walks, their decoder and gate measurements,
-and their netlist hashes reconcile. A measured skew above 100 ps is a failure.
-Missing reports, unresolved measurements, wrong gate or data levels, and
-netlist-hash mismatches leave the point in error. All 45 rows appear in the
-record. The record command returns a nonzero status for failures or errors.
+The grid uses a 100 ps maximum transient step. For each gate, klt records
+the interpolated crossing of the analog voltage and a second measurement on
+the same solver samples. That measurement compares the voltage to half the
+rail, giving samples of 0 or 1. Its 0.5 crossing is the midpoint `m` of the
+two sample times that bracket the edge. klt's `step_resolution` returns the
+largest sample gap `g` overlapping the 1 fs either side of that midpoint.
+The interval `[m − g/2, m + g/2]` therefore encloses the bracketing samples.
+The grader checks that the two measurements have matching counts and each
+analog crossing lies in its corresponding interval.
+
+For a launch, the sampling upper bound is the largest upper endpoint minus
+the smallest lower endpoint among the changing gates' final crossings.
+Different gates or launches can limit the interpolated skew and this bound.
+The transition and point CSVs identify both. This bound covers interpolation
+within the observed sample brackets. Sensitivity of the simulated trajectory
+to the integration step is a separate quantity measured by a finer-step replay.
+
+A measured skew above 100 ps is a failure. A point passes when all four
+fleet walks cover the required changes, the decoder, gate and worker-hash
+checks pass, and every sampling upper bound is at most 100 ps. A nominally
+in-limit result with a bound above the limit is unresolved. Missing
+measurements, mismatched brackets and local debug reports also leave a point
+in error. The record includes all 45 rows and exits nonzero for failures or
+errors.
 
 Each report at `out/<name>/report.json` has a matching `<name>.request.json`.
 For a retry over a disjoint subset of successful points, name the request and
 its output directory `<walk>__<suffix>`, keeping `<walk>.spice` in its
 `netlist` field. The record checks the worker SHA-256 against the archived bytes
-for each report and each batch shard that produced a passing result.
+for each report and each batch shard that produced a passing result. It also
+checks klt's request identity against the archived measurement definition.
 
 ## Replay
 
 Use the [pinned PDK](../README.md#install-the-pinned-models) with
 `libs.tech/xschem` and `libs.ref/sg13g2_stdcell/spice` also checked out.
-Rendering uses xschem and klt with `netlist --no-provenance-header`. The
-simulator is ngspice 47 with OSDI. From the repository root with
+Rendering and recording here used xschem 3.4.7, klt
+`0.10.18.dev78+g7c8d7fcc4d45` and ngspice 47 with OSDI. From the repository root with
 `PDK_ROOT` set, render and run the batch grid.
 
 ```sh
@@ -79,7 +99,7 @@ klt sim --batch-set sim/clock_skew/_build/run/*.request.json \
 python3 -m sim.clock_skew.run record sim/clock_skew/_build/run
 ```
 
-Each PVT point is one fleet job, limited to 3600 s. A full walk has not yet
+Each walk at each PVT point is one fleet job, limited to 3600 s. A full walk has not yet
 been shown to finish within that limit. A batch submission that fails is
 reported; do not run the grid on the submitting host instead.
 

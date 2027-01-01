@@ -201,13 +201,21 @@ def testbench(walk, texts, pdk):
 
 def measurements():
     data = {f"d{g}": net for g, net in enumerate(decoder_data_nets(mapped_cells()))}
-    signals = {g: g for g in gate_names()} | data | {"ck": "ck"}
-    return [
+    gates = gate_names()
+    signals = {g: g for g in gates} | data | {"ck": "ck"}
+    samples = [
         {"name": name,
          "crossings": {"signal": f"v({node})", "level": {"frac_of": "vdd", "fraction": 0.5},
                        "edge": "rise" if name == "ck" else "either", "max": 3000}}
         for name, node in signals.items()
     ]
+    # On the native time grid the comparison is either 0 or 1. Its 0.5
+    # crossing is the midpoint of the sample interval bracketing the edge.
+    for gate in gates:
+        samples.append({"name": f"bracket_{gate}", "step_resolution": {
+            "signal": f"(v({gate}) ge (v(vdd) / 2))", "level": 0.5,
+            "edge": "either", "window": "1f", "max": 3000}})
+    return samples
 
 
 def request(netlist_name, walk, processes, temperatures, rails, tmax="100p"):
@@ -223,7 +231,8 @@ def request(netlist_name, walk, processes, temperatures, rails, tmax="100p"):
         "measurements": items,
         "options": {
             "timeout_s": 3600,
-            "save_vectors": sorted({m["crossings"]["signal"] for m in items}),
+            "save_vectors": sorted({m["crossings"]["signal"] for m in items
+                                    if "crossings" in m} | {"v(vdd)"}),
             "osdi_preload": [{"pdk_relative": f"libs.tech/ngspice/osdi/{n}.osdi"}
                              for n in ("psp103", "psp103_nqs")],
         },

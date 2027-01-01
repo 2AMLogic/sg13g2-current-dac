@@ -9,7 +9,7 @@ from unittest.mock import patch
 from sim.clock_skew import bench, run
 
 
-def fake_corner(walk, late=None, drop=None, extra=None, missing=None, wrong_d=False):
+def fake_corner(walk, late=None, drop=None, extra=None, missing=None, wrong_d=False, gaps=None):
     """A capture and launch trace with nominal 20 ps gate skew."""
     events = {g: [] for g in bench.gate_names()}
     events.update({f"d{g}": [] for g in bench.GROUPS})
@@ -42,6 +42,12 @@ def fake_corner(walk, late=None, drop=None, extra=None, missing=None, wrong_d=Fa
     for name, crossings in events.items():
         if name == missing:
             continue
+        if name.startswith(("gp", "gm")):
+            points = [{"time": t, "max_gap": (gaps or {}).get(name, 4e-12)}
+                      for t, _ in sorted(crossings)]
+            measurements.append({"name": f"bracket_{name}", "status": "pass",
+                                 "step_resolution": {"count": len(points), "truncated": False,
+                                                     "crossings": points}})
         times, edges = zip(*sorted(crossings)) if crossings else ((), ())
         measurements.append({"name": name, "crossings": {
             "times": list(times), "edges": list(edges), "truncated": False}})
@@ -112,12 +118,58 @@ class GradeTests(unittest.TestCase):
         self.assertEqual((result["verdict"], result["problems"]), ("PASS", []))
         self.assertEqual(result["direct"], 368)
         self.assertAlmostEqual(result["worst_skew"], 20e-12, delta=1e-15)
+        self.assertAlmostEqual(result["upper"], 24e-12, delta=1e-15)
         self.assertAlmostEqual(result["d_margin"], 600e-12, delta=1e-15)
 
     def test_over_limit_skew_fails_and_names_the_gate(self):
         result = self.grade(late=("gm63", 150e-12))
         self.assertEqual(result["verdict"], "FAIL")
         self.assertEqual(result["latest_gate"], "gm63")
+
+    def test_sampling_uncertainty_can_change_both_limiting_gates_and_verdict(self):
+        result = self.grade(gaps={"gp60": 90e-12, "gm60": 90e-12})
+        self.assertAlmostEqual(result["worst_skew"], 20e-12, delta=1e-15)
+        self.assertAlmostEqual(result["upper"], 110e-12, delta=1e-15)
+        self.assertEqual({result["bound_first"], result["bound_last"]}, {"gp60", "gm60"})
+        self.assertEqual(result["verdict"], "ERROR")
+
+    def test_bound_uses_sample_midpoints_even_for_off_center_interpolations(self):
+        walk = [0, 1023, 0]
+        corner = fake_corner(walk)
+        by_name = {m["name"]: m for m in corner["measurements"]}
+        for gate in bench.gate_names():
+            series = by_name[f"bracket_{gate}"]["step_resolution"]["crossings"]
+            for bracket, edge in zip(series, by_name[gate]["crossings"]["edges"]):
+                bracket["time"] += -1.5e-12 if edge == "rise" else 1.5e-12
+        rows, _, problems = run.score_unit(walk, corner)
+        self.assertFalse(problems)
+        for row in rows:
+            self.assertAlmostEqual(run.skew(row["times"]), 20e-12, delta=1e-15)
+            self.assertAlmostEqual(row["upper"], 27e-12, delta=1e-15)
+
+    def test_invalid_or_absent_resolution_cannot_qualify(self):
+        walk = [0, 1023, 0]
+        for fault in ("legacy", "missing", "negative", "infinite", "truncated", "miscounted", "wrong_bracket"):
+            with self.subTest(fault=fault):
+                corner = fake_corner(walk)
+                item = next(m for m in corner["measurements"] if m["name"] == "bracket_gm66")
+                series = item["step_resolution"]
+                if fault == "legacy":
+                    item.pop("step_resolution")
+                    item["crossings"] = {"times": [], "edges": [], "truncated": False}
+                elif fault == "missing":
+                    del series["crossings"][0]["max_gap"]
+                elif fault == "negative":
+                    series["crossings"][0]["max_gap"] = -1
+                elif fault == "infinite":
+                    series["crossings"][0]["max_gap"] = float("inf")
+                elif fault == "truncated":
+                    series["truncated"] = True
+                elif fault == "miscounted":
+                    series["count"] += 1
+                else:
+                    series["crossings"][0]["time"] += 30e-12
+                self.assertTrue(run.score_unit(walk, corner)[2])
 
     def test_missing_or_spurious_gate_crossing_is_an_error(self):
         self.assertEqual(self.grade(drop="gp63")["verdict"], "ERROR")
@@ -140,16 +192,21 @@ class GradeTests(unittest.TestCase):
 
 
 class EvidenceTests(unittest.TestCase):
-    def test_edited_deck_invalidates_the_retry_report(self):
+    def test_retry_requires_matching_deck_measurements_and_fleet_worker(self):
         point = ("mos_ss", 27, 1.08)
         walk = [0, 1023, 0]
         name = "carries_1__retry"
         deck = b"Xdrv0 unary_0 ck gp0 gm0 vdd 0 switch_driver\n"
         corner = fake_corner(walk) | {"process": point[0], "temperature_c": point[1],
                                       "supply_v": {"vdd": point[2]}}
-        report = dict(environment={"netlist_sha256": run.digest(deck)}, corners=[corner])
+        receipt = {"job_id": "A", "netlist_closure_verified_by": "worker",
+                   "runner_netlist_closure": [{"sha256": run.digest(deck)}]}
+        report = dict(environment={"backend": {"resolved": "batch"}, "remote": receipt,
+                                   "netlist_sha256": run.digest(deck)}, corners=[corner])
         request = {"netlist": "carries_1.spice", "corners": {
             "process": [point[0]], "temperature_c": [point[1]], "supply_v": {"vdd": [point[2]]}}}
+        request["measurements"] = bench.measurements()
+        report["environment"]["request_identity"] = run.request_identity(request)
         inputs = {"carries_1.spice": deck, f"{name}.request.json": json.dumps(request).encode()}
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
@@ -160,6 +217,22 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(errors)
             self.assertIn("carries_1", corners[point])
 
+            request["analysis"] = {"kind": "tran", "args": "10p 10n"}
+            inputs[f"{name}.request.json"] = json.dumps(request).encode()
+            _, corners, errors = run.load_reports(out, {"carries_1": walk}, inputs)
+            self.assertNotIn("carries_1", corners.get(point, {}))
+            self.assertIn("measurement request mismatch", errors[point][0])
+            del request["analysis"]
+            inputs[f"{name}.request.json"] = json.dumps(request).encode()
+
+            report["environment"]["backend"]["resolved"] = "local"
+            path.write_text(json.dumps(report))
+            _, corners, errors = run.load_reports(out, {"carries_1": walk}, inputs)
+            self.assertNotIn("carries_1", corners.get(point, {}))
+            self.assertIn("batch worker receipt", errors[point][0])
+
+            report["environment"]["backend"]["resolved"] = "batch"
+            path.write_text(json.dumps(report))
             inputs["carries_1.spice"] = deck.replace(b"gp0 gm0", b"gm0 gp0")
             _, corners, errors = run.load_reports(out, {"carries_1": walk}, inputs)
             self.assertNotIn(point, corners)
@@ -172,7 +245,8 @@ class EvidenceTests(unittest.TestCase):
         second = {"job_id": "B", "netlist_closure_verified_by": "worker",
                   "runner_netlist_closure": [{"sha256": run.digest(b"edited")}]}
         report = {"environment": {
-            "netlist_sha256": expected, "remote": {"fleet": [first, second]}}}
+            "backend": {"resolved": "batch"}, "netlist_sha256": expected,
+            "remote": {"fleet": [first, second]}}}
         self.assertTrue(run.verified_hash(report, {"job_id": "A"}, expected))
         self.assertFalse(run.verified_hash(report, {"job_id": "B"}, expected))
         self.assertFalse(run.verified_hash(report, {}, expected))

@@ -43,22 +43,59 @@ def render(out):
         (out / f"{name}.request.json").write_text(json.dumps(request, indent=1) + "\n")
 
 
+def finite(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def gate_brackets(item):
+    """Enclose each native sample pair using its midpoint and maximum gap."""
+    series = item.get("step_resolution")
+    if not isinstance(series, dict):
+        return None
+    points = series.get("crossings")
+    if (item.get("status") != "pass" or series.get("truncated") is not False
+            or not isinstance(points, list) or not points or series.get("count") != len(points)):
+        return None
+    intervals = []
+    for point in points:
+        if not isinstance(point, dict):
+            return None
+        mid, gap = point.get("time"), point.get("max_gap")
+        if not finite(mid) or mid < 0 or not finite(gap) or gap <= 0:
+            return None
+        # The comparison switches between 0 and 1, so klt interpolates
+        # exactly halfway across the interval (up to floating point roundoff).
+        radius = gap / 2 + math.ulp(mid)
+        intervals.append((mid - radius, mid + radius))
+    return intervals
+
+
 def read_crossings(corner):
-    expected = set(bench.gate_names()) | {f"d{g}" for g in bench.GROUPS} | {"ck"}
-    found, problems, crossings = set(), [], {}
+    gates = bench.gate_names()
+    expected = set(gates) | {f"bracket_{g}" for g in gates}
+    expected.update(f"d{g}" for g in bench.GROUPS)
+    expected.add("ck")
+    found, problems, crossings, brackets = set(), [], {}, {}
     for item in corner.get("measurements", []):
         name = item["name"]
         if name in found or name not in expected:
             problems.append(f"{name}: duplicate or unexpected measurement")
             continue
         found.add(name)
+        if name.startswith("bracket_"):
+            intervals = gate_brackets(item)
+            if intervals is None:
+                problems.append(f"{name}: unresolved crossing bracket")
+            else:
+                brackets[name.removeprefix("bracket_")] = intervals
+            continue
         series = item.get("crossings") or {}
         times, edges = series.get("times"), series.get("edges")
         directions = {"rise"} if name == "ck" else {"rise", "fall"}
         if (item.get("status", "pass") != "pass" or series.get("truncated") is not False
                 or not isinstance(times, list) or not isinstance(edges, list)
                 or len(times) != len(edges)
-                or any(not isinstance(t, (int, float)) or not math.isfinite(t) or t < 0 for t in times)
+                or any(not finite(t) or t < 0 for t in times)
                 or any(direction not in directions for direction in edges)):
             problems.append(f"{name}: unresolved")
             continue
@@ -72,20 +109,29 @@ def read_crossings(corner):
     missing = expected - found
     if missing:
         problems.append(f"missing {len(missing)} measurements: {', '.join(sorted(missing)[:4])}")
-    return crossings, problems
+    return crossings, brackets, problems
 
 
 def score_unit(walk, corner):
     """Grade captures and collect the last crossing of each changing gate."""
-    crossings, problems = read_crossings(corner)
+    crossings, brackets, problems = read_crossings(corner)
     margin, capture_problems = decoder.grade(walk, crossings)
     problems.extend(capture_problems)
 
     events = {}
-    for gate in bench.gate_names():
-        for time, direction in crossings.get(gate, []):
+    for gate, intervals in brackets.items():
+        observed = crossings.get(gate, [])
+        if len(observed) != len(intervals):
+            problems.append(f"{gate}: crossing and bracket counts differ")
+            continue
+        for (time, direction), (lo, hi) in zip(observed, intervals):
+            if not lo <= time <= hi:
+                problems.append(f"{gate}: crossing outside its sample bracket")
+                continue
             index = int((time - bench.EDGE0) // bench.PERIOD)
-            events.setdefault((index, gate), []).append((time - bench.edge(index), direction))
+            launch = bench.edge(index)
+            events.setdefault((index, gate), []).append((time - launch, direction,
+                                                        lo - launch, hi - launch))
 
     rows = []
     # Edges 0 and 1 allow reset-free startup. Check the quiet edge 2 too.
@@ -93,7 +139,7 @@ def score_unit(walk, corner):
         i = index - FIRST_LAUNCH
         old, new = (walk[i], walk[i + 1]) if i >= 0 else (walk[0], walk[0])
         before, after = bench.enables(old), bench.enables(new)
-        times, valid = {}, True
+        times, lower, upper, valid = {}, {}, {}, True
         for group in bench.GROUPS:
             step = after[group] - before[group]
             for side, sign in (("gp", 1), ("gm", -1)):
@@ -104,12 +150,18 @@ def score_unit(walk, corner):
                         else len(seen) % 2 == 1 and seen[-1][1] == want)
                 if not good:
                     problems.append(f"{old}->{new} {gate}: expected {want or 'quiet'}, "
-                                    f"saw {[direction for _, direction in seen]}")
+                                    f"saw {[direction for _, direction, _, _ in seen]}")
                     valid = False
                 elif want:
-                    times[gate] = seen[-1][0]
+                    times[gate], _, lower[gate], upper[gate] = seen[-1]
+                    if lower[gate] < 0 or upper[gate] >= bench.PERIOD:
+                        problems.append(f"{old}->{new} {gate}: sample bracket spans a launch edge")
+                        valid = False
         if i >= 0 and valid and times:
-            rows.append(dict(old=old, new=new, times=times))
+            # The extremal gates can change when the bracket widths differ.
+            first, last = min(lower, key=lower.get), max(upper, key=upper.get)
+            rows.append(dict(old=old, new=new, times=times, upper=upper[last] - lower[first],
+                             bound_first=first, bound_last=last))
     late = sorted(key for key in events if key[0] >= FIRST_LAUNCH - 1)
     if late:
         problems.append(f"crossings outside the launched edges: {late[:4]}")
@@ -127,7 +179,10 @@ def grade_point(walks, corners, evidence_errors=()):
         corner = corners.get(name)
         if corner is None or corner.get("status") != "pass":
             status = corner.get("status") if corner else "point missing"
-            problems.append(f"{name}: {status}")
+            codes = sorted({d["code"] for d in (corner or {}).get("diagnostics", [])
+                            if d.get("severity") == "error" and d.get("code")})
+            detail = f" ({', '.join(codes)})" if codes else ""
+            problems.append(f"{name}: {status}{detail}")
             continue
         found, margin, bad = score_unit(walk, corner)
         rows.extend(row | {"walk": name} for row in found)
@@ -147,6 +202,11 @@ def grade_point(walks, corners, evidence_errors=()):
         result.update(worst_skew=skew(worst["times"]), worst=(worst["old"], worst["new"]),
                       earliest_gate=first, latest_gate=last,
                       earliest=worst["times"][first], latest=worst["times"][last])
+        bound = max(rows, key=lambda row: row["upper"])
+        result.update(upper=bound["upper"], bound_change=(bound["old"], bound["new"]),
+                      bound_first=bound["bound_first"], bound_last=bound["bound_last"])
+        if result["worst_skew"] <= LIMIT_S < result["upper"]:
+            problems.append("sample-spacing upper bound exceeds 100 ps")
     if result.get("worst_skew", 0) > LIMIT_S:
         result["verdict"] = "FAIL"
     else:
@@ -166,19 +226,29 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def request_identity(request):
+    """klt's request identity for the measurement forms emitted by this bench."""
+    definition = {k: v for k, v in request.items()
+                  if k not in {"corners", "exclude", "backend", "remote", "batch", "options"}}
+    options = {k: v for k, v in request.get("options", {}).items() if k != "require_pdk_match"}
+    if options:
+        definition["options"] = options
+    return "sha256:" + digest(json.dumps(definition, sort_keys=True, separators=(",", ":")).encode())
+
+
 def verified_hash(report, corner, expected):
     env = report.get("environment", {})
     if env.get("netlist_sha256") != expected:
         return False
     remote = env.get("remote")
-    if not remote:
-        return env.get("backend", {}).get("resolved") not in ("batch", "remote")
+    if not remote or env.get("backend", {}).get("resolved") != "batch":
+        return False
     # Batch aggregates inherit the top-level environment from one worker.
     # Bind each corner to its own worker receipt, including resumed shards.
     jobs = remote.get("fleet") or remote.get("shards") or [remote]
     job_id = corner.get("job_id")
     return any(
-        (job.get("job_id") == job_id if job_id else len(jobs) == 1)
+        job.get("job_id") and (job["job_id"] == job_id if job_id else len(jobs) == 1)
         and job.get("netlist_closure_verified_by") == "worker"
         and job.get("runner_netlist_closure") == [{"sha256": expected}]
         for job in jobs if job
@@ -188,6 +258,7 @@ def verified_hash(report, corner, expected):
 def load_reports(out, walks, inputs):
     reports, corners, errors = {}, {}, {}
     expected_points = set(product(PROCESSES, TEMPERATURES, RAILS))
+    measurements = bench.measurements()
     hashes = {walk: digest(inputs[f"{walk}.spice"]) for walk in walks}
     for path in sorted((out / "out").glob("*/report.json")):
         name = path.parent.name
@@ -206,7 +277,10 @@ def load_reports(out, walks, inputs):
         request = json.loads(inputs[request_name])
         requested = set(grid(request["corners"]))
         expected = hashes[walk]
-        claimed = report.get("environment", {}).get("netlist_sha256")
+        env = report.get("environment", {})
+        claimed = env.get("netlist_sha256")
+        matching_measurements = (request.get("measurements") == measurements
+                                 and env.get("request_identity") == request_identity(request))
         for corner in report.get("corners", []):
             key = point_key(corner)
             if key not in expected_points:
@@ -220,8 +294,11 @@ def load_reports(out, walks, inputs):
             per_point = corners.setdefault(key, {})
             previous = per_point.get(walk, {})
             if corner.get("status") == "pass":
+                if not matching_measurements:
+                    errors.setdefault(key, []).append(f"{name}: measurement request mismatch")
+                    continue
                 if not verified_hash(report, corner, expected):
-                    errors.setdefault(key, []).append(f"{name}: worker netlist SHA-256 mismatch or missing")
+                    errors.setdefault(key, []).append(f"{name}: batch worker receipt or netlist SHA-256 missing or mismatched")
                     continue
                 if previous.get("status") == "pass":
                     errors.setdefault(key, []).append(f"{name}: duplicate passing evidence")
@@ -237,17 +314,24 @@ def write_transitions(path, graded):
         with io.TextIOWrapper(stream, encoding="utf-8", newline="") as text:
             writer = csv.writer(text, lineterminator="\n")
             writer.writerow(["process", "temp_c", "vdd", "walk", "old", "new", "skew_ps",
-                             "earliest_gate", "earliest_ps", "latest_gate", "latest_ps"])
+                             "earliest_gate", "earliest_ps", "latest_gate", "latest_ps",
+                             "sampling_upper_ps", "bound_earliest_gate", "bound_latest_gate"])
             for point, grade in graded.items():
                 for row in grade["rows"]:
                     times = row["times"]
                     first, last = min(times, key=times.get), max(times, key=times.get)
                     writer.writerow([*point, row["walk"], row["old"], row["new"], ps(skew(times)),
-                                     first, ps(times[first]), last, ps(times[last])])
+                                     first, ps(times[first]), last, ps(times[last]),
+                                     upper_ps(row["upper"]), row["bound_first"], row["bound_last"]])
 
 
 def ps(value):
     return f"{value * 1e12:.2f}" if value is not None else ""
+
+
+def upper_ps(value):
+    """Round a reported upper bound outward to a hundredth of a picosecond."""
+    return f"{math.ceil(value * 1e14) / 100:.2f}" if value is not None else ""
 
 
 def write_points(path, graded):
@@ -255,12 +339,15 @@ def write_points(path, graded):
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(["process", "temp_c", "vdd", "verdict", "worst_skew_ps", "old", "new",
                          "earliest_gate", "earliest_ps", "latest_gate", "latest_ps",
-                         "min_d_to_ck_ps", "direct", "problems"])
+                         "min_d_to_ck_ps", "direct", "problems", "sampling_upper_ps",
+                         "bound_old", "bound_new", "bound_earliest_gate", "bound_latest_gate"])
         for point, g in graded.items():
             writer.writerow([*point, g["verdict"], ps(g.get("worst_skew")), *g.get("worst", ("", "")),
                              g.get("earliest_gate", ""), ps(g.get("earliest")),
                              g.get("latest_gate", ""), ps(g.get("latest")), ps(g["d_margin"]),
-                             g["direct"], "; ".join(g["problems"])])
+                             g["direct"], "; ".join(g["problems"]), upper_ps(g.get("upper")),
+                             *g.get("bound_change", ("", "")), g.get("bound_first", ""),
+                             g.get("bound_last", "")])
 
 
 def record(out, note):
@@ -300,7 +387,7 @@ def record(out, note):
                                   text=True, check=True).stdout.strip(),
         worker={n: {k: r.get("environment", {}).get(k) for k in (
             "engine_version", "models_lib_sha256", "netlist_sha256", "pdk", "remote")}
-            for n, r in reports.items()})
+            for n, r in reports.items() if r.get("environment", {}).get("engine_version")})
     (folder / "provenance.json").write_text(json.dumps(provenance, indent=1) + "\n")
     (out / "points.csv").write_bytes((folder / "points.csv").read_bytes())
     counts = {v: sum(g["verdict"] == v for g in graded.values())
@@ -323,20 +410,22 @@ def render_record(name, graded, counts, note):
     lines += ["", "## Results at every point", "",
               "Gate times are relative to the launching macro clock's rising 50% crossing. "
               "D-to-CK is the shortest observed time from a D crossing to the buffered "
-              "capture clock's rising 50% crossing. It is a waveform measurement.",
+              "capture clock's rising 50% crossing. The sampling upper bound includes the "
+              "sample gaps at the final crossings. Its limiting transition and gates are "
+              "in the per-point CSV.",
               "", "| Process | °C | V | Verdict | Skew (ps) | Change | Earliest gate (ps) | "
-              "Latest gate (ps) | D-to-CK (ps) | Required changes |",
-              "|---|---:|---:|---|---:|---|---|---|---:|---:|"]
+              "Latest gate (ps) | Sampling upper (ps) | D-to-CK (ps) | Required changes |",
+              "|---|---:|---:|---|---:|---|---|---|---:|---:|---:|"]
     for (process, temperature, vdd), g in graded.items():
         header = f"| {process} | {temperature} | {vdd:.2f} | {g['verdict']} |"
         coverage = f"{g['direct']}/{len(bench.REQUIRED)}"
         if "worst_skew" not in g:
-            lines.append(f"{header} | | | | | {coverage} |")
+            lines.append(f"{header} | | | | | | {coverage} |")
             continue
         lines.append(
             f"{header} {ps(g['worst_skew'])} | {g['worst'][0]} → {g['worst'][1]} | "
             f"{g['earliest_gate']} ({ps(g['earliest'])}) | {g['latest_gate']} ({ps(g['latest'])}) | "
-            f"{ps(g['d_margin'])} | {coverage} |")
+            f"{upper_ps(g['upper'])} | {ps(g['d_margin'])} | {coverage} |")
 
     lines += [
         "", "## Evidence and replay", "",
@@ -345,7 +434,7 @@ def render_record(name, graded, counts, note):
         "vectors listed in the archive.", "",
         f"[Per-point results and errors]({name}/points.csv) · "
         f"[Measured transitions]({name}/transitions.csv.gz) · "
-        f"[Netlists and requests]({name}/netlists.tar.gz) · [Worker reports]({name}/reports.json.gz) · "
+        f"[Netlists and requests]({name}/netlists.tar.gz) · [Fleet reports]({name}/reports.json.gz) · "
         f"[Hashes and toolchain]({name}/provenance.json)", "",
         "Use the pinned toolchain and [replay commands](../README.md#replay).", ""]
     return "\n".join(lines)
