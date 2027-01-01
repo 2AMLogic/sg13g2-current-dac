@@ -2,7 +2,8 @@
 
 This transistor-level transient measures skew from the macro `clk` pin to all
 switch gates against the 100 ps limit in [target spec §1](../../spec/target-spec.md#1-pins-clock-and-qualification-corners).
-Dated results are under [records/](records/). The [original reduced-bench
+Dated results are under [records/](records/). The [full-bench rerun](records/20270101-012534-d966743.md) records the available grid and spot evidence.
+The [original reduced-bench
 record](records/20270101-004027-5c1fe88.md) describes the earlier circuit and
 coverage.
 
