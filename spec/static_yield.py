@@ -100,7 +100,9 @@ def _triangle_root(base, along_p, along_m, width, height, target, tol, noise=0):
 
     base is the residual at the right angle. The other vertices lie a signed
     width and height away. u and v are fractions along those two edges.
-    noise bounds the roundoff in each binary64 residual.
+    noise bounds the roundoff in each binary64 residual, and is zero for the
+    exact solve. near_miss and undecided mark roots that a rejected binary64
+    solve cannot rule out.
     """
     a, c = along_p - base
     b, d = along_m - base
@@ -110,34 +112,43 @@ def _triangle_root(base, along_p, along_m, width, height, target, tol, noise=0):
     # rationals, with tol = 0, including on the diagonal of a rectangle.
     det_u = d * rp - b * rm
     det_v = a * rm - c * rp
-    tolerance = (tol * np.maximum(abs(width), abs(a) + abs(b))
-                 * np.maximum(abs(height), abs(c) + abs(d)))
-    regular = abs(det) > tolerance
+    # Bounds on the roundoff in the determinant and both numerators.
+    det_error = 4 * noise * (abs(a) + abs(b) + abs(c) + abs(d))
+    u_error = 4 * noise * (abs(d) + abs(b) + abs(rp) + abs(rm))
+    v_error = 4 * noise * (abs(c) + abs(a) + abs(rp) + abs(rm))
+    # The determinant is nonzero beyond doubt, however small it is.
+    regular = abs(det) > det_error
     divisor = np.where(regular, det, 1)
     u, v = det_u / divisor, det_v / divisor
     inside = regular & (u >= -tol) & (v >= -tol) & (u + v <= 1 + tol)
-
+    near_miss = np.zeros_like(inside)
+    if tol:
+        sign = np.sign(det)
+        near_miss = (regular & ~inside & (sign * det_u >= -u_error) & (sign * det_v >= -v_error)
+                     & (sign * (det - det_u - det_v) >= -(det_error + u_error + v_error)))
     # A single Jacobian governs interior roots. At a shared root trajectories
     # can leave this face, so a non-attracting linear extension needs a fan test.
     # width and height have opposite signs on both triangles.
     trace = a / width + d / height
     unstable = inside & ((det >= 0) | (trace <= 0))
-    # Either sign decides stability, so both must stand clear of roundoff.
-    uncertain = False
+    # The trace sign also decides stability, so it must stand clear of roundoff.
+    undecided = np.zeros_like(inside)
     if tol:
-        uncertain = inside & (
-            (abs(det) <= 4 * noise * (abs(a) + abs(b) + abs(c) + abs(d)))
-            | (abs(trace) <= 4 * noise * (1 / abs(width) + 1 / abs(height))))
+        undecided = inside & (abs(trace) <= 4 * noise * (1 / abs(width) + 1 / abs(height)))
     on_edge = (u <= tol) | (v <= tol) | (1 - u - v <= tol)
     unresolved = unstable & ~on_edge
     check_boundary = unstable & on_edge
     if not regular.all():
         low = np.minimum(np.minimum(base, along_p), along_m)
         high = np.maximum(np.maximum(base, along_p), along_m)
-        in_bounds = ((low <= target) & (target <= high)).all(axis=0)
-        near_line = np.maximum(abs(det_u), abs(det_v)) <= abs(det) + tolerance
+        in_bounds = ((low - noise <= target) & (target <= high + noise)).all(axis=0)
+        near_line = ((abs(det_u) <= abs(det) + det_error + u_error)
+                     & (abs(det_v) <= abs(det) + det_error + v_error))
         singular_hit = ~regular & in_bounds & near_line
-        if singular_hit.any():
+        if tol:
+            # Only exact arithmetic can tell these faces from singular ones.
+            undecided |= singular_hit
+        elif singular_hit.any():
             # A rank-one face has an isolated solution only at a vertex where
             # the other two residuals point to the same side of the target.
             # Every other singular hit is ambiguous (including a whole edge).
@@ -162,7 +173,7 @@ def _triangle_root(base, along_p, along_m, width, height, target, tol, noise=0):
                           abs(c) * inv_u + abs(height - d) * inv_v)
         gain = np.where(regular, gain / abs(divisor), np.inf)
         gain = np.max(np.where(inside, gain, 0), axis=-1)
-    return u, v, inside, unresolved, check_boundary, uncertain, gain
+    return u, v, inside, unresolved, check_boundary, near_miss, undecided, gain
 
 
 class _LoadSurface:
@@ -190,7 +201,8 @@ class _LoadSurface:
                 yield i + 1, j, i, j + 1
                 yield i, j + 1, i + 1, j
 
-    def _boundary_settles(self, p, m, draw, code):
+    def _settles(self, p, m, draw, code, unstable):
+        """Decide an exact root that lies on a face edge or an outer grid limit."""
         sectors = []
         for pi, mi, pj, mj in self._triangles():
             dp, dm = self.p_drops[pj] - self.p_drops[pi], self.m_drops[mj] - self.m_drops[mi]
@@ -204,16 +216,14 @@ class _LoadSurface:
             dynamics = np.column_stack(((base - self._residual[pj, mi, :, draw, code]) / dp,
                                         (base - self._residual[pi, mj, :, draw, code]) / dm)).astype(float)
             rays = np.array([[-u * dp, -v * dm], [-u * dp, (1 - v) * dm],
-                             [(1 - u) * dp, -v * dm]], dtype=float)
+                             [(1 - u) * dp, -v * dm]])
             for i in range(3):
                 # The opposite barycentric weight is proportional to sector
                 # area. This skips zero rays at a vertex and collinear edges.
                 if weights[i - 1] > 0:
-                    first, last = rays[i], rays[(i + 1) % 3]
-                    sectors.append((first / np.linalg.norm(first), last / np.linalg.norm(last),
-                                    dynamics))
-        # On an outer limit the fan covers only part of a turn. Trajectories
-        # must not leave through the rays that lie along that limit.
+                    sectors.append((rays[i], rays[(i + 1) % 3], dynamics))
+        # Trajectories must not leave the characterized domain along an outer
+        # limit, whatever the eigenvalues of the incident faces.
         bounded = False
         for pin, (root, drops) in enumerate(((p, self.p_drops), (m, self.m_drops))):
             for limit, inward in ((drops[0], 1), (drops[-1], -1)):
@@ -221,11 +231,17 @@ class _LoadSurface:
                     continue
                 bounded = True
                 for first, last, dynamics in sectors:
-                    slack = _ROUNDOFF * abs(dynamics).max()
                     for ray in (first, last):
-                        if ray[pin] == 0 and inward * (dynamics @ ray)[pin] < -slack:
+                        if ray[pin] == 0 and inward * (dynamics @ ray)[pin] < 0:
                             return False
-        return fan_settles(sectors, _ROUNDOFF, bounded)
+        if not unstable:
+            return True
+        fan = []
+        for first, last, dynamics in sectors:
+            first, last = first.astype(float), last.astype(float)
+            fan.append((first / np.linalg.norm(first), last / np.linalg.norm(last),
+                        dynamics.astype(float)))
+        return fan_settles(fan, _ROUNDOFF, bounded)
 
     def intersections(self, offsets, tol, noise=0):
         target = LOAD * offsets[:, None, :]
@@ -244,15 +260,29 @@ class _LoadSurface:
         # Adjacent triangles give the same solution on a shared edge or vertex.
         tol_p = tol * np.ptp(self.p_drops)
         tol_m = tol * np.ptp(self.m_drops)
+        # A rejected solve is only as accurate as its conditioning allows, so
+        # compare it with other roots more loosely.
+        loose_p = np.sqrt(tol) * np.ptp(self.p_drops)
+        loose_m = np.sqrt(tol) * np.ptp(self.m_drops)
+        missed = np.zeros_like(unresolved)
+        missed_p, missed_m = np.zeros_like(p), np.zeros_like(m)
         for pi, mi, pj, mj in self._triangles():
             width = self.p_drops[pj] - self.p_drops[pi]
             height = self.m_drops[mj] - self.m_drops[mi]
-            u, v, inside, ambiguous, check_boundary, uncertain, gain = _triangle_root(
+            u, v, inside, ambiguous, check_boundary, near_miss, undecided, gain = _triangle_root(
                 residual[pi, mi], residual[pj, mi], residual[pi, mj],
                 width, height, target, tol, noise,
             )
-            doubtful |= uncertain
+            doubtful |= undecided
             if tol:
+                if near_miss.any():
+                    dp = self.p_drops[pi] + u * width
+                    dm = self.m_drops[mi] + v * height
+                    doubtful |= near_miss & missed & (
+                        (abs(missed_p - dp) > loose_p) | (abs(missed_m - dm) > loose_m))
+                    missed |= near_miss
+                    np.copyto(missed_p, dp, where=near_miss)
+                    np.copyto(missed_m, dm, where=near_miss)
                 # The barycentric tolerance also admits points just past an
                 # outer grid limit.
                 for root, drops in ((self.p_drops[pi] + u * width, self.p_drops),
@@ -264,6 +294,8 @@ class _LoadSurface:
             dm = self.m_drops[mi] + v * height
             distinct = (abs(p - dp) > tol_p) | (abs(m - dm) > tol_m)
             unresolved |= ambiguous | (found & inside & distinct)
+            if tol:
+                doubtful |= found & inside & distinct
             found |= inside
             boundary |= check_boundary
             np.copyto(p, dp, where=inside)
@@ -276,13 +308,18 @@ class _LoadSurface:
                     + v * (self._currents[pi, mj] - base))
             np.copyto(currents, amps, where=inside)
         if tol:
+            # A rejected candidate may be the only root, or a second one.
+            doubtful |= missed & (~found | (abs(missed_p - p) > loose_p)
+                                  | (abs(missed_m - m) > loose_m))
             # A root within rounding distance of an edge may actually be
             # strictly inside a repelling face. Resolve its membership first.
             sensitivity[(boundary | doubtful).any(axis=1)] = np.inf
         else:
-            for draw, code in zip(*np.nonzero(boundary & ~unresolved)):
-                unresolved[draw, code] = not self._boundary_settles(
-                    p[draw, code], m[draw, code], draw, code)
+            outer = found & ((p == self.p_drops[0]) | (p == self.p_drops[-1])
+                             | (m == self.m_drops[0]) | (m == self.m_drops[-1]))
+            for draw, code in zip(*np.nonzero((boundary | outer) & ~unresolved)):
+                unresolved[draw, code] = not self._settles(
+                    p[draw, code], m[draw, code], draw, code, boundary[draw, code])
         currents[:, ~found | unresolved] = np.nan
         return currents[0], currents[1], sensitivity
 

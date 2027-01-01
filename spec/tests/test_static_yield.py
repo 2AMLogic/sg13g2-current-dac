@@ -145,6 +145,43 @@ class LoadedResponse(unittest.TestCase):
         np.testing.assert_allclose(m[0], (N - CODES) * unit, rtol=0, atol=1e-16)
         self.assertTrue(np.isnan(p[1:, 0]).all() and np.isnan(m[1:, 0]).all())
 
+    def test_rounded_away_endpoint_survives_grid_refinement(self):
+        # The full-scale P drop is about 1e-17 V inside the upper limit. A
+        # narrow last cell rounds the candidate outside its membership.
+        unit = 0.002 / N
+        currents = np.zeros((1, 3, 2, 2, 2, N))
+        currents[..., 0, 0, :] = currents[..., 1, 1, :] = unit
+        for p_axis in ([0, 0.1], [0, 0.099, 0.1]):
+            with self.subTest(p_axis=p_axis):
+                p, m = LoadGrid(p_axis, [0, 0.15], currents[:, :len(p_axis)]).solve()
+                self.assertTrue(np.isfinite(p).all() and np.isfinite(m).all())
+
+    def test_stable_root_on_an_outer_limit_needs_inward_flow(self):
+        # x = d_P/50, y = d_M/50. J_P = k*unit + y/4, so both eigenvalues are
+        # -1, but at code 1023 the flow leaves across the upper P limit.
+        unit = 2.0**-19
+        full = N * unit
+        currents = np.zeros((1, 2, 2, 2, 2, N))
+        currents[..., 0, 0, :] = currents[..., 1, 1, :] = unit
+        currents[:, :, 1, :, 0, :] += 2 * full / 4096
+        currents[:, :, 1, :, 0, 0] += 2 * full / 4096
+        p, m = LoadGrid([0, LOAD * full], [0, LOAD * 2 * full], currents).solve()
+        self.assertTrue(np.isnan(p[0, N]) and np.isnan(m[0, N]))
+
+    def test_small_determinant_of_an_attracting_face_is_certified(self):
+        # Both perturbations decay as exp(-g*t) about x = (k+1)*unit and
+        # y = (1024-k)*unit, although the determinant g*g is tiny.
+        span, g, unit = 2.0**-8, 2.0**-24, 2.0**-19
+        currents = np.zeros((1, 2, 2, 2, 2, N))
+        currents[..., 0, 0, :] = currents[..., 1, 1, :] = g * unit
+        for i, x in enumerate((0, span)):
+            for j, y in enumerate((0, span)):
+                site = currents[0, i, j, :, :, 0]
+                site += np.array([(1 - g) * x + g * unit, (1 - g) * y + g * unit])
+        p, m = LoadGrid([0, LOAD * span], [0, LOAD * span], currents).solve()
+        np.testing.assert_allclose(p[0], (CODES + 1) * unit, rtol=0, atol=1e-16)
+        np.testing.assert_allclose(m[0], (N + 1 - CODES) * unit, rtol=0, atol=1e-16)
+
     def test_gradient_at_selected_sites_precedes_both_load_equations(self):
         # Use two asymmetric placed coordinates and unequal nominal P/M currents.
         # At code 1 only site 495 selects P. At code 2 its selection and that
