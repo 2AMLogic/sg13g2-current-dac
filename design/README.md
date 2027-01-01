@@ -48,3 +48,50 @@ The reference source must comply up to the VCAS voltage. Capacitance on IREF
 affects the loop's phase margin. See the
 [characterization record](../sim/bias-network/records/20261231-044259-97a77d6.md) for the
 measured range, the margins and the footprint estimate.
+
+## Clock buffer and switch driver
+
+[clk_buffer](clk_buffer.sym) ([schematic](clk_buffer.sch)) and
+[switch_driver](switch_driver.sym) ([schematic](switch_driver.sch)) use
+`sg13_lv` devices only, L = 0.13 µm, on the common 1.2 V rail.
+
+| Block | Pin | Dir | Function |
+|---|---|---|---|
+| clk_buffer | CLK | in | Macro clock |
+| clk_buffer | CK | out | Non-inverting internal clock for the decoder flip-flops and every driver |
+| switch_driver | EN | in | One group enable from the decoder (`unary[i]` or `binary[i]`), active high |
+| switch_driver | CK | in | The same CK net |
+| switch_driver | GP | out | Follows EN. High steers the group to P |
+| switch_driver | GM | out | Complement of EN. High steers the group to M |
+| both | VDD, VSS | — | Common rail and ground. Gates swing rail to rail |
+
+One driver per group (67 in all) drives both gate nets of its 1, 2, 4, 8 or
+16 unit cells. All groups use the same driver, with no dummy loads on the
+binary groups.
+
+**Latency.** The driver is a second, differential master-slave stage. It
+samples EN on the rising edge of CK, while the decoder flip-flop that produced
+EN takes its next value on that same edge. A code sampled at macro clock edge
+n reaches the gates after edge n+1. The latency is one cycle longer than the
+decoder's own register, and it is the same for every group. Gate timing then
+depends on the clock, the driver and its load, and not on the decode path.
+
+**Inside the driver.** Local inverters make CKN and CKP. EN and its complement
+pass through transmission gates into a cross-coupled master (open while CK is
+low), are buffered, and pass into a cross-coupled slave (open while CK is
+high). Two inverters drive each output. Each final PMOS uses two parallel 7.5 µm
+devices. The GP and GM paths after the input inverter use the same device
+sizes. The measured skew includes rise and fall timing and the loads on P and M.
+
+**Clock load.** The buffer is two inverters, sized so that CK follows CLK
+within the 0.3 ns data hold at the slow corner; the binary data pins reach
+their flip-flops with no logic to delay them. Its first stage presents 48 µm
+of gate width to the CLK pin.
+
+| Buffer stage | NMOS W × m (µm) | PMOS W × m (µm) |
+|---|---|---|
+| 1 | 8 × 3 | 8 × 3 |
+| 2 | 8 × 8 | 10 × 24 |
+
+The GP/GM crossing level, the drivers' power and their area have not been
+characterized. [Skew bench and records](../sim/clock_skew/README.md).
