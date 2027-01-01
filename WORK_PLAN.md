@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-31T00:00:03Z (snapshot; compare against live labels)_
+_Generated: 2027-01-01T02:33:02Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -24,7 +24,7 @@ _None._
 
 `loom:important`; taken before unlabelled work.
 
-- **#8**: Review DAC unit-cell targets and substantiate the macro-area bound
+_None._
 
 ## Ready
 
@@ -42,7 +42,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-_None._
+- **#19**: Design the DAC switch drivers and clock buffers and verify pre-layout clock-to-gate skew over PVT
 
 ## PRs Awaiting Review
 
@@ -60,11 +60,12 @@ _None._
 
 Issues carrying `loom:curated`.
 
-_None._
+- **#19**: Design the DAC switch drivers and clock buffers and verify pre-layout clock-to-gate skew over PVT *(curated)*
+- **#22**: Characterize DAC array mismatch and run the static-yield qualification across PVT, reference and gradient cases *(curated)* *(held)*
 
 ## Proposed (Architect / Hermit)
 
-_None._
+- **#15**: Remove unused geometry and rule entries from the DAC floorplan generator *(hermit)* *(held)*
 
 ## Epics
 
@@ -76,13 +77,13 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 0 |
-| Important | 1 |
+| Important | 0 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 0 |
-| Held, no other bucket | 0 |
+| In Progress (`loom:building`) | 1 |
+| Held, no other bucket | 2 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 0 |
-| Architect / Hermit proposals | 0 |
+| Curated | 2 |
+| Architect / Hermit proposals | 1 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
