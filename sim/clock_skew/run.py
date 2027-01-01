@@ -1,18 +1,20 @@
 """Render, grade and record the clock-to-gate skew grid.
 
-    python3 -m sim.clock_skew.run render <dir>    # netlists and klt sim requests
+    python3 -m sim.clock_skew.run render <dir>
     klt sim --batch-set <dir>/*.request.json -o <dir>/out --wait-for-capacity 600
-    python3 -m sim.clock_skew.run record <dir>    # append-only record under records/
+    python3 -m sim.clock_skew.run record <dir>
 """
 import argparse
 import csv
 import datetime
 import gzip
 import hashlib
+import io
 import json
-import shutil
+import math
 import subprocess
 import tarfile
+from itertools import product
 from pathlib import Path
 
 from sim.clock_skew import bench, decoder
@@ -23,8 +25,7 @@ PROCESSES = [f"mos_{c}" for c in ("tt", "ss", "ff", "sf", "fs")]
 TEMPERATURES = [-40, 27, 125]
 RAILS = [1.08, 1.20, 1.32]
 LIMIT_S = 100e-12
-# Launching edge of walk transition i (walk[i] -> walk[i+1]) is edge i + 3:
-# walk[0] is sampled twice to initialise, then one retiming edge.
+# Sample walk[0] twice, then launch each change one edge after capture.
 FIRST_LAUNCH = 3
 
 
@@ -35,175 +36,240 @@ def render(out):
     for name, walk in bench.walks().items():
         (out / f"{name}.spice").write_text(bench.testbench(walk, texts, pdk))
         request = bench.request(f"{name}.spice", walk, PROCESSES, TEMPERATURES, RAILS)
-        request["batch"] = {"max_units_per_job": 23, "job_timeout_s": 3600}
+        request["batch"] = {"max_units_per_job": 8, "job_timeout_s": 10800}
         request["options"]["max_workers"] = 16
         (out / f"{name}.request.json").write_text(json.dumps(request, indent=1) + "\n")
-    render_decoder(out, pdk)
 
 
-def render_decoder(out, pdk):
-    (out / "decoder.spice").write_text(decoder.testbench(pdk))
-    request = decoder.request("decoder.spice", PROCESSES, TEMPERATURES, RAILS)
-    request["batch"] = {"max_units_per_job": 15, "job_timeout_s": 3600}
-    (out / "decoder.request.json").write_text(json.dumps(request, indent=1) + "\n")
+def read_crossings(corner):
+    expected = set(bench.gate_names()) | {f"d{g}" for g in bench.GROUPS} | {"ck"}
+    found, problems, crossings = set(), [], {}
+    for item in corner.get("measurements", []):
+        name = item["name"]
+        if name in found or name not in expected:
+            problems.append(f"{name}: duplicate or unexpected measurement")
+            continue
+        found.add(name)
+        series = item.get("crossings") or {}
+        times, edges = series.get("times"), series.get("edges")
+        directions = {"rise"} if name == "ck" else {"rise", "fall"}
+        if (item.get("status", "pass") != "pass" or series.get("truncated") is not False
+                or not isinstance(times, list) or not isinstance(edges, list)
+                or len(times) != len(edges)
+                or any(not isinstance(t, (int, float)) or not math.isfinite(t) or t < 0 for t in times)
+                or any(direction not in directions for direction in edges)):
+            problems.append(f"{name}: unresolved")
+            continue
+        events = list(zip(times, edges))
+        if any(a[0] >= b[0] or (name != "ck" and a[1] == b[1])
+               for a, b in zip(events, events[1:])):
+            problems.append(f"{name}: inconsistent crossing sequence")
+            continue
+        crossings[name] = events
+
+    missing = expected - found
+    if missing:
+        problems.append(f"missing {len(missing)} measurements: {', '.join(sorted(missing)[:4])}")
+    return crossings, problems
 
 
 def score_unit(walk, corner):
-    """Every launched transition of one walk at one PVT point.
+    """Grade captures and collect the last crossing of each changing gate."""
+    crossings, problems = read_crossings(corner)
+    margin, capture_problems = decoder.grade(walk, crossings)
+    problems.extend(capture_problems)
 
-    Returns (rows, problems). A row is a transition with its changing gates'
-    last 50 % crossings, relative to the launching clock edge. Any missing,
-    extra or wrong-direction crossing is a problem, never a number.
-    """
-    groups = bench.classes(walk)
-    problems = []
-    events = {}            # (edge, gate) -> [(time, direction)]
-    for entry in corner.get("measurements", []):
-        gate, direction = entry["name"].rsplit("_", 1)
-        series = entry.get("crossings")
-        if series is None or series.get("truncated"):
-            problems.append(f"{entry['name']}: unresolved")
-            continue
-        for time in series["times"]:
-            edge = int((time - bench.EDGE0) // bench.PERIOD)
-            events.setdefault((edge, gate), []).append((time - bench.edge(edge), direction))
-    expected_names = {f"{g}_{d}" for g in bench.gate_names(walk) for d in ("rise", "fall")}
-    if expected_names != {m["name"] for m in corner.get("measurements", [])}:
-        problems.append("measurement set incomplete")
+    events = {}
+    for gate in bench.gate_names():
+        for time, direction in crossings.get(gate, []):
+            index = int((time - bench.EDGE0) // bench.PERIOD)
+            events.setdefault((index, gate), []).append((time - bench.edge(index), direction))
+
     rows = []
-    # Edges 0 and 1 settle the initial state; from edge 2 on every crossing counts.
-    for edge in range(2, len(walk) + 2):
-        index = edge - FIRST_LAUNCH
-        old, new = (walk[index], walk[index + 1]) if index >= 0 else (walk[0], walk[0])
-        times = {}
-        for group in groups:
-            step = bench.enables(new)[group] - bench.enables(old)[group]
+    # Edges 0 and 1 allow reset-free startup. Check the quiet edge 2 too.
+    for index in range(FIRST_LAUNCH - 1, len(walk) + 2):
+        i = index - FIRST_LAUNCH
+        old, new = (walk[i], walk[i + 1]) if i >= 0 else (walk[0], walk[0])
+        before, after = bench.enables(old), bench.enables(new)
+        times, valid = {}, True
+        for group in bench.GROUPS:
+            step = after[group] - before[group]
             for side, sign in (("gp", 1), ("gm", -1)):
                 gate = f"{side}{group}"
-                seen = sorted(events.pop((edge, gate), []))
+                seen = events.pop((index, gate), [])
                 want = {0: None, 1: "rise", -1: "fall"}[step * sign]
-                if want is None:
-                    if seen:
-                        problems.append(f"{old}->{new} {gate}: quiet gate crossed {len(seen)}x")
-                elif len(seen) % 2 != 1 or seen[-1][1] != want:
-                    problems.append(f"{old}->{new} {gate}: expected a {want}, saw "
-                                    f"{[d for _, d in seen]}")
-                else:
+                good = (not seen if want is None
+                        else len(seen) % 2 == 1 and seen[-1][1] == want)
+                if not good:
+                    problems.append(f"{old}->{new} {gate}: expected {want or 'quiet'}, "
+                                    f"saw {[direction for _, direction in seen]}")
+                    valid = False
+                elif want:
                     times[gate] = seen[-1][0]
-        if index >= 0 and times:
+        if i >= 0 and valid and times:
             rows.append(dict(old=old, new=new, times=times))
-    late = [key for key in events if key[0] >= 2]
+    late = sorted(key for key in events if key[0] >= FIRST_LAUNCH - 1)
     if late:
-        problems.append(f"crossings outside the launched edges: {sorted(late)[:4]}")
-    return rows, problems
-
-
-def switch_class(old, new):
-    """What determines the crossings of a change in this pre-layout circuit:
-    the direction of each binary bit and how many unary groups rise or fall."""
-    a, b = bench.enables(old), bench.enables(new)
-    return (tuple(b[i] - a[i] for i in range(63, 67)),
-            sum(b[i] > a[i] for i in range(63)), sum(b[i] < a[i] for i in range(63)))
+        problems.append(f"crossings outside the launched edges: {late[:4]}")
+    return rows, margin, problems
 
 
 def skew(times):
     return max(times.values()) - min(times.values())
 
 
-def grade_point(walks, corners):
-    """Verdict at one PVT point from the walks' corner entries."""
-    rows, problems = [], []
+def grade_point(walks, corners, evidence_errors=()):
+    """Publish PASS only after all gate, D and deck evidence agrees."""
+    rows, margins, problems = [], [], list(evidence_errors)
     for name, walk in walks.items():
         corner = corners.get(name)
-        if corner is None:
-            problems.append(f"{name}: point missing")
+        if corner is None or corner.get("status") != "pass":
+            status = corner.get("status") if corner else "point missing"
+            problems.append(f"{name}: {status}")
             continue
-        if corner["status"] != "pass":
-            problems.append(f"{name}: simulator status {corner['status']}")
-        found, bad = score_unit(walk, corner)
-        for row in found:
-            row["walk"] = name
-        rows += found
-        problems += [f"{name}: {p}" for p in bad]
+        found, margin, bad = score_unit(walk, corner)
+        rows.extend(row | {"walk": name} for row in found)
+        if margin is not None:
+            margins.append(margin)
+        problems.extend(f"{name}: {p}" for p in bad)
+
     measured = {(r["old"], r["new"]) for r in rows}
-    direct = [v for v in bench.REQUIRED if v in measured]
-    bounded = [v for v in bench.REQUIRED if v not in measured]
-    result = dict(direct=len(direct), bounded=len(bounded), problems=problems, rows=rows)
-    by_class = {switch_class(*v) for v in measured}
-    missing = [v for v in bounded if switch_class(*v) not in by_class]
-    if missing:
-        problems.append(f"{len(missing)} required changes have no measured class")
-    if not rows:
-        result["verdict"] = "ERROR"
-        return result
-    worst = max(rows, key=lambda r: skew(r["times"]))
-    first, last = (f(worst["times"], key=worst["times"].get) for f in (min, max))
-    # Conservative bound for the changes covered by symmetry: the span over every
-    # measured change of their class, pooling each group's crossings by role.
-    bounds = {}
-    for row in rows:
-        key = switch_class(row["old"], row["new"])
-        low, high = min(row["times"].values()), max(row["times"].values())
-        old_low, old_high = bounds.get(key, (low, high))
-        bounds[key] = (min(low, old_low), max(high, old_high))
-    class_bound = max((bounds[switch_class(*v)][1] - bounds[switch_class(*v)][0]
-                       for v in bounded if switch_class(*v) in bounds), default=0.0)
-    every = [t for r in rows for t in r["times"].values()]
-    result.update(worst_skew=skew(worst["times"]), worst=(worst["old"], worst["new"]),
-                  earliest_gate=first, latest_gate=last,
-                  earliest=worst["times"][first], latest=worst["times"][last],
-                  class_bound=class_bound, pooled_span=max(every) - min(every))
-    if max(result["worst_skew"], class_bound) > LIMIT_S:
+    direct = len(set(bench.REQUIRED) & measured)
+    if direct != len(bench.REQUIRED):
+        problems.append(f"{len(bench.REQUIRED) - direct} required transitions unresolved")
+    result = dict(direct=direct, problems=problems, rows=rows,
+                  d_margin=min(margins, default=None))
+    if rows:
+        worst = max(rows, key=lambda r: skew(r["times"]))
+        first, last = (f(worst["times"], key=worst["times"].get) for f in (min, max))
+        result.update(worst_skew=skew(worst["times"]), worst=(worst["old"], worst["new"]),
+                      earliest_gate=first, latest_gate=last,
+                      earliest=worst["times"][first], latest=worst["times"][last])
+    if result.get("worst_skew", 0) > LIMIT_S:
         result["verdict"] = "FAIL"
-    elif problems:
-        result["verdict"] = "ERROR"
     else:
-        result["verdict"] = "PASS"
+        result["verdict"] = "ERROR" if problems else "PASS"
     return result
 
 
-def gate_label(gate):
-    group = int(gate[2:])
-    name = f"unary {group}" if group < 63 else f"binary {group - 63}"
-    return f"{gate[:2].upper()} {name}"
+def point_key(corner):
+    return corner["process"], corner["temperature_c"], corner["supply_v"]["vdd"]
 
 
-def load_reports(out):
-    reports, corners = {}, {}
-    for name in bench.walks():
-        report = json.loads((out / "out" / name / "report.json").read_text())
+def grid(corners):
+    return product(corners["process"], corners["temperature_c"], corners["supply_v"]["vdd"])
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def verified_hash(report, corner, expected):
+    env = report.get("environment", {})
+    if env.get("netlist_sha256") != expected:
+        return False
+    remote = env.get("remote")
+    if not remote:
+        return env.get("backend", {}).get("resolved") not in ("batch", "remote")
+    # Batch aggregates inherit the top-level environment from one worker.
+    # Bind each corner to its own worker receipt, including resumed shards.
+    jobs = remote.get("fleet") or remote.get("shards") or [remote]
+    job_id = corner.get("job_id")
+    return any(
+        (job.get("job_id") == job_id if job_id else len(jobs) == 1)
+        and job.get("netlist_closure_verified_by") == "worker"
+        and job.get("runner_netlist_closure") == [{"sha256": expected}]
+        for job in jobs if job
+    )
+
+
+def load_reports(out, walks, inputs):
+    reports, corners, errors = {}, {}, {}
+    expected_points = set(product(PROCESSES, TEMPERATURES, RAILS))
+    hashes = {walk: digest(inputs[f"{walk}.spice"]) for walk in walks}
+    for path in sorted((out / "out").glob("*/report.json")):
+        name = path.parent.name
+        walk = name.split("__", 1)[0]
+        if walk not in walks:
+            continue
+        netlist = f"{walk}.spice"
+        request_name = f"{name}.request.json"
+        report = json.loads(path.read_text())
         reports[name] = report
+        if request_name not in inputs:
+            for key in expected_points:
+                errors.setdefault(key, []).append(f"{name}: request missing")
+            continue
+
+        request = json.loads(inputs[request_name])
+        requested = set(grid(request["corners"]))
+        expected = hashes[walk]
+        claimed = report.get("environment", {}).get("netlist_sha256")
         for corner in report.get("corners", []):
-            key = (corner["process"], corner["temperature_c"],
-                   round(corner["supply_v"]["vdd"], 2))
-            corners.setdefault(key, {})[name] = corner
-    return reports, corners
+            key = point_key(corner)
+            if key not in expected_points:
+                raise ValueError(f"{name}: unexpected PVT point {key}")
+            if key not in requested or request.get("netlist") != netlist:
+                errors.setdefault(key, []).append(f"{name}: report does not match request")
+                continue
+            if claimed is not None and claimed != expected:
+                errors.setdefault(key, []).append(f"{name}: worker netlist SHA-256 mismatch")
+                continue
+            per_point = corners.setdefault(key, {})
+            previous = per_point.get(walk, {})
+            if corner.get("status") == "pass":
+                if not verified_hash(report, corner, expected):
+                    errors.setdefault(key, []).append(f"{name}: worker netlist SHA-256 mismatch or missing")
+                    continue
+                if previous.get("status") == "pass":
+                    errors.setdefault(key, []).append(f"{name}: duplicate passing evidence")
+                    continue
+                per_point[walk] = corner
+            elif not previous:
+                per_point[walk] = corner
+    return reports, corners, errors
 
 
-def load_decoder(out):
-    """Reports of every ``out/decoder*`` request and the passing points' delays."""
-    reports, points = {}, {}
-    for path in sorted((out / "out").glob("decoder*/report.json")):
-        reports[path.parent.name] = report = json.loads(path.read_text())
-        for corner in report.get("corners", []):
-            if corner["status"] == "pass":
-                key = (corner["process"], corner["temperature_c"],
-                       round(corner["supply_v"]["vdd"], 2))
-                points[key] = decoder.grade(corner)
-    return reports, points
+def write_transitions(path, graded):
+    with gzip.GzipFile(path, "wb", mtime=0) as stream:
+        with io.TextIOWrapper(stream, encoding="utf-8", newline="") as text:
+            writer = csv.writer(text, lineterminator="\n")
+            writer.writerow(["process", "temp_c", "vdd", "walk", "old", "new", "skew_ps",
+                             "earliest_gate", "earliest_ps", "latest_gate", "latest_ps"])
+            for point, grade in graded.items():
+                for row in grade["rows"]:
+                    times = row["times"]
+                    first, last = min(times, key=times.get), max(times, key=times.get)
+                    writer.writerow([*point, row["walk"], row["old"], row["new"], ps(skew(times)),
+                                     first, ps(times[first]), last, ps(times[last])])
 
 
-def sha256(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def ps(value):
+    return f"{value * 1e12:.2f}" if value is not None else ""
+
+
+def write_points(path, graded):
+    with path.open("w", newline="") as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(["process", "temp_c", "vdd", "verdict", "worst_skew_ps", "old", "new",
+                         "earliest_gate", "earliest_ps", "latest_gate", "latest_ps",
+                         "min_d_to_ck_ps", "direct", "problems"])
+        for point, g in graded.items():
+            writer.writerow([*point, g["verdict"], ps(g.get("worst_skew")), *g.get("worst", ("", "")),
+                             g.get("earliest_gate", ""), ps(g.get("earliest")),
+                             g.get("latest_gate", ""), ps(g.get("latest")), ps(g["d_margin"]),
+                             g["direct"], "; ".join(g["problems"])])
 
 
 def record(out, note):
     walks = bench.walks()
-    reports, corners = load_reports(out)
-    points = [(p, t, v) for p in PROCESSES for t in TEMPERATURES for v in RAILS]
-    graded = {point: grade_point(walks, corners.get(point, {})) for point in points}
-    decoder_reports, delays = load_decoder(out)
-    check = out / "check" / "check.json"
+    # Read the decks once. The bytes used to verify reports are the same
+    # bytes written to the archive, even if a deck on disk changes later.
+    inputs = {path.name: path.read_bytes() for path in
+              sorted(out.glob("*.spice")) + sorted(out.glob("*.request.json"))}
+    reports, corners, errors = load_reports(out, walks, inputs)
+    graded = {p: grade_point(walks, corners.get(p, {}), errors.get(p, []))
+              for p in product(PROCESSES, TEMPERATURES, RAILS)}
     commit = subprocess.run(["git", "rev-parse", "--short=7", "HEAD"], cwd=HERE,
                             check=True, capture_output=True, text=True).stdout.strip()
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -211,162 +277,75 @@ def record(out, note):
     folder = HERE / "records" / name
     folder.mkdir(parents=True)
 
-    with (folder / "points.csv").open("w", newline="") as handle:
-        writer = csv.writer(handle, lineterminator="\n")
-        writer.writerow(["process", "temp_c", "vdd", "verdict", "worst_skew_ps", "old", "new",
-                         "earliest_gate", "earliest_ps", "latest_gate", "latest_ps",
-                         "class_bound_ps", "pooled_span_ps", "direct", "bounded", "problems"])
-        for point, g in graded.items():
-            head = [*point, g["verdict"]]
-            if "worst_skew" not in g:
-                writer.writerow(head + [""] * 9 + [g["direct"], g["bounded"],
-                                                   "; ".join(g["problems"])])
-                continue
-            writer.writerow(head + [
-                f"{g['worst_skew'] * 1e12:.2f}", *g["worst"], g["earliest_gate"],
-                f"{g['earliest'] * 1e12:.2f}", g["latest_gate"], f"{g['latest'] * 1e12:.2f}",
-                f"{g['class_bound'] * 1e12:.2f}", f"{g['pooled_span'] * 1e12:.2f}",
-                g["direct"], g["bounded"], "; ".join(g["problems"])])
-
-    with gzip.GzipFile(folder / "transitions.csv.gz", "wb", mtime=0) as handle:
-        lines = ["process,temp_c,vdd,walk,old,new,skew_ps,earliest_gate,earliest_ps,"
-                 "latest_gate,latest_ps"]
-        for point, g in graded.items():
-            for row in g["rows"]:
-                t = row["times"]
-                first, last = min(t, key=t.get), max(t, key=t.get)
-                lines.append(",".join(map(str, [
-                    *point, row["walk"], row["old"], row["new"], f"{skew(t) * 1e12:.2f}",
-                    first, f"{t[first] * 1e12:.2f}", last, f"{t[last] * 1e12:.2f}"])))
-        handle.write(("\n".join(lines) + "\n").encode())
-
-    with (folder / "decoder.csv").open("w", newline="") as handle:
-        writer = csv.writer(handle, lineterminator="\n")
-        writer.writerow(["process", "temp_c", "vdd", "code_to_d_ps", "problems"])
-        for point in points:
-            if point in delays:
-                worst, bad = delays[point]
-                writer.writerow([*point, f"{worst * 1e12:.1f}", "; ".join(bad[:5])])
-            else:
-                writer.writerow([*point, "", "not simulated"])
-    if check.is_file():
-        shutil.copy(check, folder / "check.json")
-
-    netlists = {}
+    write_points(folder / "points.csv", graded)
+    write_transitions(folder / "transitions.csv.gz", graded)
     with tarfile.open(folder / "netlists.tar.gz", "w:gz") as archive:
-        for path in sorted(out.glob("*.spice")) + sorted(out.glob("*.request.json")):
-            archive.add(path, path.name)
-            netlists[path.name] = sha256(path)
+        for filename, data in inputs.items():
+            info = tarfile.TarInfo(filename)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
     with gzip.GzipFile(folder / "reports.json.gz", "wb", mtime=0) as handle:
-        handle.write(json.dumps(reports | decoder_reports).encode())
+        handle.write(json.dumps(reports).encode())
 
     pdk = find_pdk()
-    environment = {n: r.get("environment", {}) for n, r in (reports | decoder_reports).items()}
     provenance = dict(
-        netlist_sha256=netlists, pdk_local=pdk.provenance() | {"path": "$PDK_ROOT/$PDK"},
-        model_sha256={p.name: sha256(p) for p in sorted(
+        netlist_sha256={filename: digest(data) for filename, data in inputs.items()},
+        pdk_local=pdk.provenance() | {"path": "$PDK_ROOT/$PDK"},
+        model_sha256={p.name: digest(p.read_bytes()) for p in sorted(
             (pdk.path / "libs.tech/ngspice/models").glob("*moslv*"))
             + [pdk.path / pdk.model_lib_rel]},
         klt_client=subprocess.run(["klt", "--version"], capture_output=True,
                                   text=True, check=True).stdout.strip(),
-        worker={n: {k: e.get(k) for k in (
+        worker={n: {k: r.get("environment", {}).get(k) for k in (
             "engine_version", "models_lib_sha256", "netlist_sha256", "pdk", "remote")}
-            for n, e in environment.items()})
+            for n, r in reports.items()})
     (folder / "provenance.json").write_text(json.dumps(provenance, indent=1) + "\n")
-    shutil.copy(folder / "points.csv", out / "points.csv")
-    (HERE / "records" / f"{name}.md").write_text(render_record(
-        name, graded, provenance, note, delays,
-        json.loads(check.read_text()) if check.is_file() else None))
-    print(name, {v: sum(g["verdict"] == v for g in graded.values())
-                 for v in ("PASS", "FAIL", "ERROR")})
-
-
-def render_record(name, graded, provenance, note, delays, check):
+    (out / "points.csv").write_bytes((folder / "points.csv").read_bytes())
     counts = {v: sum(g["verdict"] == v for g in graded.values())
               for v in ("PASS", "FAIL", "ERROR")}
-    scored = {p: g for p, g in graded.items() if "worst_skew" in g}
-    lines = [f"# Pre-layout clock-to-gate skew · {name}", ""]
-    lines += [f"**Pre-layout** schematic evidence: ideal interconnect and supplies, no extracted "
-              f"parasitics, local mismatch disabled. Limit: 100 ps "
-              f"([target spec §1](../../../spec/target-spec.md#1-pins-clock-and-qualification-corners)). "
-              f"Of 45 PVT points {counts['PASS']} PASS, {counts['FAIL']} FAIL, "
-              f"{counts['ERROR']} ERROR/incomplete."]
-    if scored:
-        point, g = max(scored.items(), key=lambda item: item[1]["worst_skew"])
-        lines[-1] += (f" The largest measured skew is **{g['worst_skew'] * 1e12:.1f} ps** at "
-                      f"{point[0]}, {point[1]} °C, {point[2]:.2f} V "
-                      f"({g['worst'][0]} → {g['worst'][1]}).")
+    (HERE / "records" / f"{name}.md").write_text(render_record(name, graded, counts, note))
+    print(name, counts)
+    return counts
+
+
+def render_record(name, graded, counts, note):
+    lines = [f"# Pre-layout clock-to-gate skew · {name}", "",
+             "Pre-layout schematic evidence with ideal interconnect and supplies, "
+             "and local mismatch disabled. The skew limit is 100 ps across both gate "
+             "polarities. [Target spec §1](../../../spec/target-spec.md#1-pins-clock-and-qualification-corners)", "",
+             f"**{counts['PASS']} PASS, {counts['FAIL']} FAIL, {counts['ERROR']} ERROR/incomplete** "
+             f"of {len(graded)} PVT points."]
     if note:
-        lines += ["", note]
-    lines += ["", "## Decoder data path", ""]
-    if delays:
-        point, (worst, _) = max(delays.items(), key=lambda item: item[1][0])
-        bad = sum(bool(p) for _, p in delays.values())
-        lines.append(
-            f"The [full decoder logic](../decoder.py) was run over the 368 changes at "
-            f"{len(delays)} of 45 points; {45 - len(delays)} are not simulated. The largest "
-            f"code-to-D delay is **{worst * 1e12:.0f} ps** at {point[0]}, {point[1]} °C, "
-            f"{point[2]:.2f} V, against the 1000 ps data setup (flip-flop setup time comes out "
-            f"of the remainder, clock buffer delay adds to it). Points with a wrong final level: "
-            f"{bad}. [Per-point delays]({name}/decoder.csv).")
-    else:
-        lines.append("Not simulated.")
-    if check:
-        lines += ["", "## Bench checks", "",
-                  f"At {check['point']} on the walk {check['walk']}, against separately "
-                  f"instantiated groups the merged bench moves no crossing by more than "
-                  f"{check['merge_max_crossing_difference_ps']:.2f} ps; reducing the maximum "
-                  f"timestep from 100 ps to 10 ps moves none by more than "
-                  f"{check['timestep_max_crossing_difference_ps']:.2f} ps "
-                  f"([values]({name}/check.json))."]
+        lines.extend(("", note))
+
     lines += ["", "## Results at every point", "",
-              "Times are from the launching macro `clk` 50 % edge to the gate's last 50 %-rail "
-              "crossing. *Class bound* is the largest span over the changes covered by symmetry.",
+              "Gate times are relative to the launching macro clock's rising 50% crossing. "
+              "D-to-CK is the shortest observed time from a D crossing to the buffered "
+              "capture clock's rising 50% crossing. It is a waveform measurement.",
               "", "| Process | °C | V | Verdict | Skew (ps) | Change | Earliest gate (ps) | "
-              "Latest gate (ps) | Class bound (ps) | Direct + bounded |",
-              "|---|---:|---:|---|---:|---|---|---|---:|---|"]
-    for point, g in graded.items():
-        cover = f"{g['direct']} + {g['bounded']}"
+              "Latest gate (ps) | D-to-CK (ps) | Required changes |",
+              "|---|---:|---:|---|---:|---|---|---|---:|---:|"]
+    for (process, temperature, vdd), g in graded.items():
+        header = f"| {process} | {temperature} | {vdd:.2f} | {g['verdict']} |"
+        coverage = f"{g['direct']}/{len(bench.REQUIRED)}"
         if "worst_skew" not in g:
-            lines.append(f"| {point[0]} | {point[1]} | {point[2]:.2f} | {g['verdict']} | | | | | | {cover} |")
+            lines.append(f"{header} | | | | | {coverage} |")
             continue
         lines.append(
-            f"| {point[0]} | {point[1]} | {point[2]:.2f} | {g['verdict']} | "
-            f"{g['worst_skew'] * 1e12:.1f} | {g['worst'][0]} → {g['worst'][1]} | "
-            f"{gate_label(g['earliest_gate'])}: {g['earliest'] * 1e12:.0f} | "
-            f"{gate_label(g['latest_gate'])}: {g['latest'] * 1e12:.0f} | "
-            f"{g['class_bound'] * 1e12:.1f} | {cover} |")
-    problems = [f"- {p[0]}, {p[1]} °C, {p[2]:.2f} V: {'; '.join(g['problems'][:6])}"
-                for p, g in graded.items() if g["problems"]]
-    if problems:
-        lines += ["", "## Errors and unresolved items", "", *problems]
-    jobs = []
-    for walk, facts in provenance["worker"].items():
-        remote = facts.get("remote") or {}
-        ids = (remote.get("job_ids")
-               or [j["job_id"] for j in remote.get("fleet") or remote.get("shards") or [] if j]
-               or [remote.get("job_id")])
-        ids = [i for i in ids if i] or ["not echoed by the resumed report"]
-        jobs.append(f"- `{walk}`: netlist SHA-256 `{provenance['netlist_sha256'][walk.split('_')[0] + '.spice']}`, "
-                    f"ngspice {facts.get('engine_version')}, job(s) {', '.join(map(str, ids))}")
+            f"{header} {ps(g['worst_skew'])} | {g['worst'][0]} → {g['worst'][1]} | "
+            f"{g['earliest_gate']} ({ps(g['earliest'])}) | {g['latest_gate']} ({ps(g['latest'])}) | "
+            f"{ps(g['d_margin'])} | {coverage} |")
+
     lines += [
-        "", "## Method and coverage", "",
-        "[The bench](../README.md) describes the circuit, the stimulus and the class argument. "
-        "All crossings of every simulated gate are checked against the expected logic: a missing, "
-        "extra or wrong-direction crossing is an error. No claim is made for legal changes "
-        "outside the 368 §1 transitions.", "",
-        f"[Per-point table]({name}/points.csv) · [every measured transition]({name}/transitions.csv.gz) · "
-        f"[netlists and requests]({name}/netlists.tar.gz) · [klt reports]({name}/reports.json.gz) · "
-        f"[hashes and environment]({name}/provenance.json)", "",
-        "## Provenance", "",
-        f"IHP Open PDK v0.3.0 install of {provenance['pdk_local']['variant']} (not a Git checkout; "
-        f"model SHA-256 values are in the provenance file); client {provenance['klt_client']}.", "", *jobs, "",
-        "## Replay", "", "```sh",
-        "export PDK_ROOT=<pdk root> PDK=ihp-sg13g2",
-        "python3 -m sim.clock_skew.run render sim/clock_skew/_build/run",
-        "klt sim --batch-set sim/clock_skew/_build/run/*.request.json \\",
-        "  -o sim/clock_skew/_build/run/out --wait-for-capacity 600",
-        "python3 -m sim.clock_skew.run record sim/clock_skew/_build/run", "```", ""]
+        "", "## Evidence and replay", "",
+        "The [bench](../README.md) exercises every required change through the full mapped "
+        "decoder and all 67 clocked drivers with their loads. The table covers the measured "
+        "vectors listed in the archive.", "",
+        f"[Per-point results and errors]({name}/points.csv) · "
+        f"[Measured transitions]({name}/transitions.csv.gz) · "
+        f"[Netlists and requests]({name}/netlists.tar.gz) · [Worker reports]({name}/reports.json.gz) · "
+        f"[Hashes and toolchain]({name}/provenance.json)", "",
+        "Use the pinned toolchain and [replay commands](../README.md#replay).", ""]
     return "\n".join(lines)
 
 
@@ -380,8 +359,9 @@ def main():
     if args.action == "render":
         render(args.directory)
     else:
-        record(args.directory, args.note)
+        counts = record(args.directory, args.note)
+        return int(bool(counts["FAIL"] or counts["ERROR"]))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

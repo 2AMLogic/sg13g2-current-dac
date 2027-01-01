@@ -79,9 +79,9 @@ depends on the clock, the driver and its load, and not on the decode path.
 **Inside the driver.** Local inverters make CKN and CKP. EN and its complement
 pass through transmission gates into a cross-coupled master (open while CK is
 low), are buffered, and pass into a cross-coupled slave (open while CK is
-high). Two inverters drive each output. The GP and GM paths after the input
-inverter are identical devices, so a rising GP and a rising GM have the same
-delay. Skew comes from rise against fall and from load.
+high). Two inverters drive each output. Each final PMOS uses two parallel 7.5 µm
+devices. The GP and GM paths after the input inverter use the same device
+sizes. The measured skew includes rise and fall timing and the loads on P and M.
 
 **Clock load.** The buffer is two inverters, sized so that CK follows CLK
 within the 0.3 ns data hold at the slow corner; the binary data pins reach

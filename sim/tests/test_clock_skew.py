@@ -1,56 +1,99 @@
-"""Stimulus coverage and grading rules of the clock-to-gate skew bench."""
+"""Circuit, stimulus and grading regressions for pre-layout clock skew."""
+import json
+from pathlib import Path
+import re
+import tempfile
 import unittest
+from unittest.mock import patch
 
 from sim.clock_skew import bench, run
 
 
-def fake_corner(walk, late=None, drop=None, extra=None):
-    """A corner entry whose gates follow the logic: rise at 400 ps, fall at 420 ps.
-
-    ``late`` = (gate, seconds) delays one gate, ``drop`` loses one gate's
-    crossings and ``extra`` adds one crossing to a gate.
-    """
-    series = {f"{g}_{d}": [] for g in bench.gate_names(walk) for d in ("rise", "fall")}
-    codes = [walk[0]] + walk
-    groups = bench.classes(walk)
-    for k in range(1, len(codes)):
-        old, new = bench.enables(codes[k - 1]), bench.enables(codes[k])
-        for group in groups:
-            for side, sign in (("gp", 1), ("gm", -1)):
-                step = (new[group] - old[group]) * sign
-                if not step:
-                    continue
-                gate, direction = f"{side}{group}", "rise" if step > 0 else "fall"
-                time = bench.edge(k + 1) + (400e-12 if step > 0 else 420e-12)
+def fake_corner(walk, late=None, drop=None, extra=None, missing=None, wrong_d=False):
+    """A capture and launch trace with nominal 20 ps gate skew."""
+    events = {g: [] for g in bench.gate_names()}
+    events.update({f"d{g}": [] for g in bench.GROUPS})
+    events["ck"] = []
+    codes = [walk[0], *walk]
+    for k, code in enumerate(codes):
+        events["ck"].append((bench.edge(k) + 200e-12, "rise"))
+        if not k:
+            continue
+        old, new = bench.enables(codes[k - 1]), bench.enables(code)
+        for group in bench.GROUPS:
+            step = new[group] - old[group]
+            if not step:
+                continue
+            dtime = bench.edge(k) - 400e-12
+            if wrong_d and group == 0 and k == 2:
+                dtime += 1e-9
+            events[f"d{group}"].append((dtime, "rise" if step > 0 else "fall"))
+            for side, direction in (("gp", step), ("gm", -step)):
+                gate = f"{side}{group}"
+                time = bench.edge(k + 1) + (400e-12 if direction > 0 else 420e-12)
                 if late and late[0] == gate:
                     time += late[1]
                 if drop != gate:
-                    series[f"{gate}_{direction}"].append(time)
+                    events[gate].append((time, "rise" if direction > 0 else "fall"))
     if extra:
-        series[f"{extra}_rise"].append(bench.edge(3) + 600e-12)
-    return {"status": "pass",
-            "measurements": [{"name": n, "crossings": {"times": t, "truncated": False}}
-                             for n, t in series.items()]}
+        events[extra].extend(((bench.edge(2) + 600e-12, "rise"),
+                              (bench.edge(2) + 800e-12, "fall")))
+    measurements = []
+    for name, crossings in events.items():
+        if name == missing:
+            continue
+        times, edges = zip(*sorted(crossings)) if crossings else ((), ())
+        measurements.append({"name": name, "crossings": {
+            "times": list(times), "edges": list(edges), "truncated": False}})
+    return {"status": "pass", "measurements": measurements}
 
 
-class WalkTests(unittest.TestCase):
-    def test_walks_and_classes_cover_the_368_changes(self):
-        walks = bench.walks()
-        measured = {p for w in walks.values() for p in zip(w, w[1:])}
-        self.assertEqual(len(bench.REQUIRED), 368)
-        self.assertEqual(len([v for v in bench.LOW_BITS if v in measured]), 240)
-        classes = {run.switch_class(*v) for v in measured}
-        self.assertTrue(all(run.switch_class(*v) in classes for v in bench.REQUIRED))
+class BenchTests(unittest.TestCase):
+    def test_walks_directly_cover_all_368_required_changes(self):
+        measured = {pair for w in bench.walks().values() for pair in zip(w, w[1:])}
+        self.assertEqual(len(set(bench.REQUIRED)), 368)
+        self.assertFalse(set(bench.REQUIRED) - measured)
 
-    def test_merged_groups_keep_every_group_and_unit_load(self):
-        for walk in bench.walks().values():
-            groups = bench.classes(walk)
-            self.assertEqual(sorted(sum(groups.values(), [])), list(range(67)))
-            self.assertEqual(sum(bench.WEIGHTS[g] * len(m) for g, m in groups.items()), 1023)
-            for g, members in groups.items():
-                for code in walk:
-                    self.assertEqual({bench.enables(code)[m] for m in members},
-                                     {bench.enables(code)[g]})
+    def test_generated_pins_exercise_setup_and_hold_for_complementary_codes(self):
+        stimulus = bench.stimulus([0, 1023, 0])
+        pulses = re.findall(r"Vd\d+_u .*? PWL\(\n(.*?)\)", stimulus, re.S)
+        self.assertEqual(len(pulses), 10)
+        for pulse in pulses:
+            points = [(float(t), int(v)) for t, v in re.findall(r"([\d.]+)n ([01])", pulse)]
+            # walk[0] is repeated for initialization. Edge 2 captures 1023
+            # and edge 3 captures 0, so every bit must cross at both boundaries.
+            for capture, setup_levels, hold_levels in ((2, [0, 1], [1, 0]),
+                                                        (3, [1, 0], [0, 1])):
+                for boundary, levels in ((bench.edge(capture) - bench.SETUP, setup_levels),
+                                         (bench.edge(capture) + bench.HOLD, hold_levels)):
+                    center = boundary * 1e9
+                    self.assertEqual([(round(t - center, 4), v) for t, v in points
+                                      if abs(t - center) < 0.1],
+                                     [(-0.05, levels[0]), (0.05, levels[1])])
+
+    def test_deck_keeps_actual_decoder_fanout_and_one_driver_per_group(self):
+        cells = bench.mapped_cells()
+        library = {}
+        for cell, pins in cells:
+            library.setdefault(cell, (list(pins) + ["VDD", "VSS"], ""))
+        devices = {"clk_buffer": "", "switch_driver": "", "bias_network": "",
+                   "lsb_cell": "XMunit out GP VSS VSS sg13_lv_nmos w=1u m=1"}
+        with patch.object(bench, "stdcell_subckts", return_value=library):
+            deck = bench.testbench([0, 1023, 0], devices, None)
+        for i, (cell, pins) in enumerate(cells):
+            nodes = [bench.macro_net(pins[p]) for p in library[cell][0][:-2]]
+            self.assertIn(f"Xdec{i} {' '.join(nodes)} vdd 0 {cell}\n", deck)
+        self.assertEqual(sum(line.startswith("Xdrv") for line in deck.splitlines()), 67)
+        self.assertEqual(sum(bench.WEIGHTS), 1023)
+        for g, weight in enumerate(bench.WEIGHTS):
+            self.assertIn(f"Xc{g} p m gp{g} gm{g} vbias iref 0 cells{weight}\n", deck)
+
+    def test_output_pmos_uses_supported_parallel_devices(self):
+        schematic = (bench.ROOT / "design/switch_driver.sch").read_text()
+        for name in ("MP2P", "MN2P"):
+            width, count = re.search(rf"name={name} w=([\d.]+)u .*?m=(\d+)", schematic).groups()
+            self.assertLessEqual(float(width), 10)
+            self.assertEqual(float(width) * int(count), 15)
 
 
 class GradeTests(unittest.TestCase):
@@ -62,20 +105,72 @@ class GradeTests(unittest.TestCase):
     def test_clean_point_passes(self):
         result = self.grade()
         self.assertEqual((result["verdict"], result["problems"]), ("PASS", []))
-        self.assertEqual(result["direct"] + result["bounded"], 368)
+        self.assertEqual(result["direct"], 368)
         self.assertAlmostEqual(result["worst_skew"], 20e-12, delta=1e-15)
+        self.assertAlmostEqual(result["d_margin"], 600e-12, delta=1e-15)
 
     def test_over_limit_skew_fails_and_names_the_gate(self):
         result = self.grade(late=("gm63", 150e-12))
         self.assertEqual(result["verdict"], "FAIL")
         self.assertEqual(result["latest_gate"], "gm63")
 
-    def test_missing_or_spurious_crossing_is_an_error(self):
+    def test_missing_or_spurious_gate_crossing_is_an_error(self):
         self.assertEqual(self.grade(drop="gp63")["verdict"], "ERROR")
         self.assertEqual(self.grade(extra="gp63")["verdict"], "ERROR")
 
-    def test_missing_point_is_an_error(self):
-        self.assertEqual(run.grade_point(bench.walks(), {})["verdict"], "ERROR")
+    def test_missing_d_measurement_or_wrong_capture_is_an_error(self):
+        for fault in ({"missing": "d62"}, {"wrong_d": True}):
+            with self.subTest(fault=fault):
+                result = self.grade(**fault)
+                self.assertEqual(result["verdict"], "ERROR")
+                self.assertEqual(result["direct"], 368)
+                self.assertTrue(any("d62" in p or "wrong level" in p for p in result["problems"]))
+
+    def test_missing_walk_is_an_error(self):
+        walks = bench.walks()
+        corners = {n: fake_corner(w) for n, w in walks.items() if n != "carries_2"}
+        result = run.grade_point(walks, corners)
+        self.assertEqual(result["verdict"], "ERROR")
+        self.assertLess(result["direct"], 368)
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_edited_deck_invalidates_the_retry_report(self):
+        point = ("mos_ss", 27, 1.08)
+        walk = [0, 1023, 0]
+        name = "carries_1__retry"
+        deck = b"Xdrv0 unary_0 ck gp0 gm0 vdd 0 switch_driver\n"
+        corner = fake_corner(walk) | {"process": point[0], "temperature_c": point[1],
+                                      "supply_v": {"vdd": point[2]}}
+        report = dict(environment={"netlist_sha256": run.digest(deck)}, corners=[corner])
+        request = {"netlist": "carries_1.spice", "corners": {
+            "process": [point[0]], "temperature_c": [point[1]], "supply_v": {"vdd": [point[2]]}}}
+        inputs = {"carries_1.spice": deck, f"{name}.request.json": json.dumps(request).encode()}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            path = out / "out" / name / "report.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(report))
+            _, corners, errors = run.load_reports(out, {"carries_1": walk}, inputs)
+            self.assertFalse(errors)
+            self.assertIn("carries_1", corners[point])
+
+            inputs["carries_1.spice"] = deck.replace(b"gp0 gm0", b"gm0 gp0")
+            _, corners, errors = run.load_reports(out, {"carries_1": walk}, inputs)
+            self.assertNotIn(point, corners)
+            self.assertIn("worker netlist SHA-256", errors[point][0])
+
+    def test_aggregate_cannot_inherit_another_workers_hash(self):
+        expected = run.digest(b"deck")
+        first = {"job_id": "A", "netlist_closure_verified_by": "worker",
+                 "runner_netlist_closure": [{"sha256": expected}]}
+        second = {"job_id": "B", "netlist_closure_verified_by": "worker",
+                  "runner_netlist_closure": [{"sha256": run.digest(b"edited")}]}
+        report = {"environment": {
+            "netlist_sha256": expected, "remote": {"fleet": [first, second]}}}
+        self.assertTrue(run.verified_hash(report, {"job_id": "A"}, expected))
+        self.assertFalse(run.verified_hash(report, {"job_id": "B"}, expected))
+        self.assertFalse(run.verified_hash(report, {}, expected))
 
 
 if __name__ == "__main__":

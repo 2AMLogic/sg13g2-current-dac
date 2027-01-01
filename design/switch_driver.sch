@@ -155,7 +155,7 @@ C {devices/lab_pin.sym} 820 610 0 1 {name=l113 lab=GP}
 C {devices/lab_pin.sym} 780 640 0 0 {name=l114 lab=p1}
 C {devices/lab_pin.sym} 820 670 0 1 {name=l115 lab=VSS}
 C {devices/lab_pin.sym} 820 640 0 1 {name=l116 lab=VSS}
-C {sg13g2_pr/sg13_lv_pmos.sym} 1000 640 0 0 {name=MP2P w=15u l=0.13u ng=1 m=1 model=sg13_lv_pmos spiceprefix=X}
+C {sg13g2_pr/sg13_lv_pmos.sym} 1000 640 0 0 {name=MP2P w=7.5u l=0.13u ng=1 m=2 model=sg13_lv_pmos spiceprefix=X}
 C {devices/lab_pin.sym} 1020 670 0 1 {name=l117 lab=GP}
 C {devices/lab_pin.sym} 980 640 0 0 {name=l118 lab=p1}
 C {devices/lab_pin.sym} 1020 610 0 1 {name=l119 lab=VDD}
@@ -175,7 +175,7 @@ C {devices/lab_pin.sym} 420 770 0 1 {name=l129 lab=GM}
 C {devices/lab_pin.sym} 380 800 0 0 {name=l130 lab=n1}
 C {devices/lab_pin.sym} 420 830 0 1 {name=l131 lab=VSS}
 C {devices/lab_pin.sym} 420 800 0 1 {name=l132 lab=VSS}
-C {sg13g2_pr/sg13_lv_pmos.sym} 600 800 0 0 {name=MN2P w=15u l=0.13u ng=1 m=1 model=sg13_lv_pmos spiceprefix=X}
+C {sg13g2_pr/sg13_lv_pmos.sym} 600 800 0 0 {name=MN2P w=7.5u l=0.13u ng=1 m=2 model=sg13_lv_pmos spiceprefix=X}
 C {devices/lab_pin.sym} 620 830 0 1 {name=l133 lab=GM}
 C {devices/lab_pin.sym} 580 800 0 0 {name=l134 lab=n1}
 C {devices/lab_pin.sym} 620 770 0 1 {name=l135 lab=VDD}
