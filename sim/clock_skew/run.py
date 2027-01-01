@@ -27,6 +27,14 @@ RAILS = [1.08, 1.20, 1.32]
 LIMIT_S = 100e-12
 # cornerMOSlv.lib of the pinned PDK revision (sim/README.md).
 MODELS_LIB_SHA256 = "03d505847c880d233b341be115a1e5460edf4d8e9b3e8a7df791a52fa4455d67"
+# Files the pinned cornerMOSlv.lib pulls in, for every process section.
+MODEL_DEPENDENCY_SHA256 = {
+    "sg13g2_moslv_mismatch.lib": "2d3251e2d42eadb0f8af152a4915fdc60a68bceb95a2d17a52f90cfb34b7e63e",
+    "sg13g2_moslv_mod.lib": "124c48af28aee8f4788170b50dbb4d798e7d830c6bb37516f749e16f676fa9db",
+    "sg13g2_moslv_mod_mismatch.lib": "67672ffa1f224294a90270f687d11b804a24dbf268071c5cd98923ab1b3e2f84",
+    "sg13g2_moslv_parm.lib": "cbf10b8453a18bb70b8ad0d6e40faa0937338e699b5460947a94900db6c92a6e",
+    "sg13g2_moslv_stat.lib": "7f4cf8df714e327348ba3975a2630e9d7dd7ae1a7a88817df4890e82745f0f52",
+}
 # Sample walk[0] twice, then launch each change one edge after capture.
 FIRST_LAUNCH = 3
 # The fleet refuses a job bound above 3600 s. One point per job gives each
@@ -262,14 +270,35 @@ def verified_hash(report, corner, expected):
     )
 
 
+def pinned_dependencies(job, section):
+    """Whether the worker observed only the pinned files behind ``section``."""
+    if job.get("runner_model_library_closure_status") != "observed":
+        return False
+    entries = [entry for cards in job.get("runner_model_library_closure") or []
+               for entry in cards if entry.get("section") == section]
+    return bool(entries) and all(
+        entry.get("name") == "cornerMOSlv.lib" and entry.get("files") == MODEL_DEPENDENCY_SHA256
+        for entry in entries
+    )
+
+
 def verified_models(report, corner):
-    """Require the model library the worker executed to be the pinned one."""
+    """Require the model library and its includes on the worker to be the pinned ones."""
     receipts = worker_receipts(report, corner)
     return bool(receipts) and all(
         job.get("runner_models_lib_sha256") == MODELS_LIB_SHA256
         and (job.get("models_lib_comparison") or {}).get("status") == "match"
+        and pinned_dependencies(job, corner.get("process"))
         for job in receipts
     )
+
+
+def full_span(request, walk):
+    """Whether the transient runs from zero through the walk's final clock period."""
+    analysis = request.get("analysis") or {}
+    args = str(analysis.get("args", "")).split()
+    return (analysis.get("kind") == "tran" and len(args) == 4
+            and args[1:3] == [f"{bench.tstop(walk) * 1e9:.1f}n", "0"])
 
 
 def load_reports(out, walks, inputs):
@@ -314,11 +343,14 @@ def load_reports(out, walks, inputs):
                 if not matching_measurements:
                     errors.setdefault(key, []).append(f"{name}: measurement request mismatch")
                     continue
+                if not full_span(request, walks[walk]):
+                    errors.setdefault(key, []).append(f"{name}: transient does not span the walk")
+                    continue
                 if not verified_hash(report, corner, expected):
                     errors.setdefault(key, []).append(f"{name}: batch worker receipt or netlist SHA-256 missing or mismatched")
                     continue
                 if not verified_models(report, corner):
-                    errors.setdefault(key, []).append(f"{name}: worker model library SHA-256 missing or mismatched")
+                    errors.setdefault(key, []).append(f"{name}: worker model library or dependency SHA-256 missing or mismatched")
                     continue
                 if previous.get("status") == "pass":
                     errors.setdefault(key, []).append(f"{name}: duplicate passing evidence")

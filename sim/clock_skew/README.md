@@ -86,7 +86,12 @@ for each report and each batch shard that produced a passing result. It also
 checks klt's request identity against the archived measurement definition.
 The worker that produced each passing result must also report the pinned
 `cornerMOSlv.lib` SHA-256 as the library it executed, with a matching
-comparison. This receipt does not hash the files that library includes.
+comparison. That hash does not cover the files the library includes, so the
+same receipt must also report `runner_model_library_closure` for the corner's
+process section with exactly the pinned dependency digests in `run.py`. The
+worker's klt must be new enough to report it; klt 0.10.9 does not, and its
+points stay incomplete. The request's transient must also run from zero to the
+end of the walk's final clock period.
 
 ## Replay
 
@@ -104,9 +109,11 @@ python3 -m sim.clock_skew.run record sim/clock_skew/_build/run
 ```
 
 Each walk at each PVT point is one fleet job, limited to 3600 s. A full walk has not yet
-been shown to finish within that limit. Linear scaling from the 85 ns local spot
-run (277 s) suggests the longer walks will exceed it. A batch submission that fails is
-reported; do not run the grid on the submitting host instead.
+been run on the fleet. A 55 ns probe at mos_ss, 27 °C, 1.08 V took 74.7 s there (job
+`klt-sim-2ce5e464759b97d5a96f7626542a`). Linear scaling puts the longest walk (1265 ns)
+near 1700 s; that is an estimate. The same probe's worker ran klt 0.10.9, so the grid
+cannot qualify until the fleet image reports model dependencies. A batch submission that
+fails is reported; do not run the grid on the submitting host instead.
 
 To debug one corner, copy a request, keep one process, temperature and rail,
 and run it with `--backend local`. Such a run does not qualify the grid.

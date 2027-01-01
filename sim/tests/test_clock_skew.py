@@ -212,7 +212,14 @@ class EvidenceTests(unittest.TestCase):
         deck = b"Xdrv0 unary_0 ck gp0 gm0 vdd 0 switch_driver\n"
         corner = fake_corner(walk) | {"process": point[0], "temperature_c": point[1],
                                       "supply_v": {"vdd": point[2]}}
+        def closure(files, section=point[0]):
+            return [[{"library": "models.lib", "name": "cornerMOSlv.lib",
+                      "section": section, "files": files}]]
+
+        pinned = run.MODEL_DEPENDENCY_SHA256
         receipt = {"job_id": "A", "netlist_closure_verified_by": "worker",
+                   "runner_model_library_closure": closure(pinned),
+                   "runner_model_library_closure_status": "observed",
                    "runner_netlist_closure": [{"sha256": run.digest(deck)}],
                    "runner_models_lib_sha256": run.MODELS_LIB_SHA256,
                    "models_lib_comparison": {"status": "match"}}
@@ -221,6 +228,8 @@ class EvidenceTests(unittest.TestCase):
         request = {"netlist": "carries_1.spice", "corners": {
             "process": [point[0]], "temperature_c": [point[1]], "supply_v": {"vdd": [point[2]]}}}
         request["measurements"] = bench.measurements()
+        analysis = {"kind": "tran", "args": f"10p {bench.tstop(walk) * 1e9:.1f}n 0 100p"}
+        request["analysis"] = analysis
         report["environment"]["request_identity"] = run.request_identity(request)
         inputs = {"carries_1.spice": deck, f"{name}.request.json": json.dumps(request).encode()}
         with tempfile.TemporaryDirectory() as tmp:
@@ -237,13 +246,31 @@ class EvidenceTests(unittest.TestCase):
             _, corners, errors = run.load_reports(out, {"carries_1": walk}, inputs)
             self.assertNotIn("carries_1", corners.get(point, {}))
             self.assertIn("measurement request mismatch", errors[point][0])
-            del request["analysis"]
+            # A matching identity cannot excuse a shortened or late-starting run.
+            stop = f"{bench.tstop(walk) * 1e9:.1f}n"
+            for args in (f"10p {bench.tstop(walk) * 1e9 - 9:.1f}n 0 100p",
+                         f"10p {stop} 5n 100p", f"10p {stop}"):
+                with self.subTest(args=args):
+                    request["analysis"] = {"kind": "tran", "args": args}
+                    inputs[f"{name}.request.json"] = json.dumps(request).encode()
+                    path.write_text(json.dumps(report | {"environment": report["environment"] | {
+                        "request_identity": run.request_identity(request)}}))
+                    _, corners, errors = run.load_reports(out, {"carries_1": walk}, inputs)
+                    self.assertNotIn("carries_1", corners.get(point, {}))
+                    self.assertIn("does not span", errors[point][0])
+            path.write_text(json.dumps(report))
+            request["analysis"] = analysis
             inputs[f"{name}.request.json"] = json.dumps(request).encode()
 
             for field, value in (("runner_models_lib_sha256", run.digest(b"other models")),
                                  ("runner_models_lib_sha256", None),
                                  ("models_lib_comparison", {"status": "mismatch"}),
-                                 ("models_lib_comparison", None)):
+                                 ("models_lib_comparison", None),
+                                 ("runner_model_library_closure", closure(pinned | {
+                                     "sg13g2_moslv_mod.lib": run.digest(b"other")})),
+                                 ("runner_model_library_closure", closure(pinned, "mos_tt")),
+                                 ("runner_model_library_closure", None),
+                                 ("runner_model_library_closure_status", "unreported")):
                 with self.subTest(field=field, value=value):
                     path.write_text(json.dumps(report | {"environment": report["environment"] | {
                         "remote": receipt | {field: value}}}))
