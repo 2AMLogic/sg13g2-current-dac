@@ -2,7 +2,10 @@
 import json
 from pathlib import Path
 import re
+import subprocess
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -205,32 +208,93 @@ class GradeTests(unittest.TestCase):
 
 
 class EvidenceTests(unittest.TestCase):
+    point = ("mos_ss", 27, 1.08)
+
+    def model_closure(self, files, section=None):
+        return [[{"library": "models.lib", "name": "cornerMOSlv.lib",
+                  "section": section or self.point[0], "files": files}]]
+
+    def batch_evidence(self, netlist, deck, walk):
+        process, temperature, rail = self.point
+        corner = fake_corner(walk) | {"process": process, "temperature_c": temperature,
+                                      "supply_v": {"vdd": rail}, "job_id": "A"}
+        request = {
+            "netlist": netlist,
+            "corners": {"process": [process], "temperature_c": [temperature],
+                        "supply_v": {"vdd": [rail]}},
+            "measurements": bench.measurements(),
+            "analysis": {"kind": "tran", "args": f"10p {bench.tstop(walk) * 1e9:.1f}n 0 100p"},
+        }
+        sha = run.digest(deck)
+        receipt = {"job_id": "A", "netlist_closure_verified_by": "worker",
+                   "runner_model_library_closure": self.model_closure(run.MODEL_DEPENDENCY_SHA256),
+                   "runner_model_library_closure_status": "observed",
+                   "runner_netlist_closure": [{"sha256": sha}],
+                   "runner_models_lib_sha256": run.MODELS_LIB_SHA256,
+                   "models_lib_comparison": {"status": "match"}}
+        report = {
+            "environment": {"backend": {"resolved": "batch"}, "remote": receipt,
+                            "netlist_sha256": sha, "request_identity": run.request_identity(request)},
+            "corners": [corner],
+        }
+        return request, report
+
+    def test_receipted_deck_from_previous_design_cannot_be_recorded(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        repo, out = root / "repo", root / "run"
+        script = repo / "sim/clock_skew/run.py"
+        script.parent.mkdir(parents=True)
+        # Stand in for xschem: emit a walk deck from the tracked driver source.
+        script.write_text("from pathlib import Path\nimport sys\n"
+                          "out = Path(sys.argv[2])\nout.mkdir()\n"
+                          "(out / 'low_2.spice').write_bytes(Path('driver.sch').read_bytes())\n")
+        driver = repo / "driver.sch"
+        driver.write_bytes(b"w=15u m=1")
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=test", "-c",
+                                            "user.email=test@example.org", "-c",
+                                            "commit.gpgsign=false", *args], cwd=repo, text=True).strip()
+
+        git("init", "-q")
+        git("add", ".")
+        git("commit", "-qm", "original design")
+        subprocess.run([sys.executable, "-E", "-m", "sim.clock_skew.run", "render", out],
+                       cwd=repo, check=True)
+        walks = {"low_2": [0, 1023, 0]}
+        deck = (out / "low_2.spice").read_bytes()
+        request, report = self.batch_evidence("low_2.spice", deck, walks["low_2"])
+        request_path = out / "low_2__retry.request.json"
+        request_path.write_text(json.dumps(request))
+        report_path = out / "out/low_2__retry/report.json"
+        report_path.parent.mkdir(parents=True)
+        report_path.write_text(json.dumps(report))
+        inputs = {"low_2.spice": deck, request_path.name: request_path.read_bytes()}
+        _, corners, errors = run.load_reports(out, walks, inputs)
+        self.assertFalse(errors)
+        self.assertEqual(corners[self.point]["low_2"]["status"], "pass")
+
+        pdk = SimpleNamespace(name="sg13g2", path=root)
+        with (patch.object(bench, "ROOT", repo), patch.object(bench, "walks", return_value=walks),
+              patch.object(run, "find_pdk", return_value=pdk), patch.object(run, "HERE", root)):
+            self.assertEqual(run.verify_design_revision(inputs, walks, pdk), git("rev-parse", "HEAD"))
+            driver.write_bytes(b"w=7.5u m=2")
+            git("commit", "-qam", "split the PMOS")
+            # Even a dirty checkout matching the old job must not stand in for HEAD.
+            driver.write_bytes(deck)
+            with self.assertRaisesRegex(ValueError, rf"low_2\.spice.*{git('rev-parse', 'HEAD')}"):
+                run.record(out, "")
+            self.assertFalse((root / "records").exists())
+
     def test_retry_requires_matching_deck_measurements_and_fleet_worker(self):
-        point = ("mos_ss", 27, 1.08)
+        point = self.point
         walk = [0, 1023, 0]
         name = "carries_1__retry"
         deck = b"Xdrv0 unary_0 ck gp0 gm0 vdd 0 switch_driver\n"
-        corner = fake_corner(walk) | {"process": point[0], "temperature_c": point[1],
-                                      "supply_v": {"vdd": point[2]}}
-        def closure(files, section=point[0]):
-            return [[{"library": "models.lib", "name": "cornerMOSlv.lib",
-                      "section": section, "files": files}]]
-
+        request, report = self.batch_evidence("carries_1.spice", deck, walk)
+        receipt = report["environment"]["remote"]
         pinned = run.MODEL_DEPENDENCY_SHA256
-        receipt = {"job_id": "A", "netlist_closure_verified_by": "worker",
-                   "runner_model_library_closure": closure(pinned),
-                   "runner_model_library_closure_status": "observed",
-                   "runner_netlist_closure": [{"sha256": run.digest(deck)}],
-                   "runner_models_lib_sha256": run.MODELS_LIB_SHA256,
-                   "models_lib_comparison": {"status": "match"}}
-        report = dict(environment={"backend": {"resolved": "batch"}, "remote": receipt,
-                                   "netlist_sha256": run.digest(deck)}, corners=[corner])
-        request = {"netlist": "carries_1.spice", "corners": {
-            "process": [point[0]], "temperature_c": [point[1]], "supply_v": {"vdd": [point[2]]}}}
-        request["measurements"] = bench.measurements()
-        analysis = {"kind": "tran", "args": f"10p {bench.tstop(walk) * 1e9:.1f}n 0 100p"}
-        request["analysis"] = analysis
-        report["environment"]["request_identity"] = run.request_identity(request)
+        analysis = request["analysis"]
         inputs = {"carries_1.spice": deck, f"{name}.request.json": json.dumps(request).encode()}
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
@@ -266,9 +330,9 @@ class EvidenceTests(unittest.TestCase):
                                  ("runner_models_lib_sha256", None),
                                  ("models_lib_comparison", {"status": "mismatch"}),
                                  ("models_lib_comparison", None),
-                                 ("runner_model_library_closure", closure(pinned | {
+                                 ("runner_model_library_closure", self.model_closure(pinned | {
                                      "sg13g2_moslv_mod.lib": run.digest(b"other")})),
-                                 ("runner_model_library_closure", closure(pinned, "mos_tt")),
+                                 ("runner_model_library_closure", self.model_closure(pinned, "mos_tt")),
                                  ("runner_model_library_closure", None),
                                  ("runner_model_library_closure_status", "unreported")):
                 with self.subTest(field=field, value=value):

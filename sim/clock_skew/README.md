@@ -84,6 +84,13 @@ its output directory `<walk>__<suffix>`, keeping `<walk>.spice` in its
 `netlist` field. The record checks the worker SHA-256 against the archived bytes
 for each report and each batch shard that produced a passing result. It also
 checks klt's request identity against the archived measurement definition.
+At collection, `record` renders all four walk decks again from a temporary
+clean checkout of the commit being qualified, using the local PDK and
+toolchain. Each submitted deck must match that render byte for byte before
+the writer creates a record. A mismatch identifies the walk, commit and
+digests. Collect from the matching design revision or rerun the changed
+walks. The archive's `provenance.json` stores the full design commit.
+
 The worker that produced each passing result must also report the pinned
 `cornerMOSlv.lib` SHA-256 as the library it executed, with a matching
 comparison. That hash does not cover the files the library includes, so the

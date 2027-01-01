@@ -12,8 +12,11 @@ import hashlib
 import io
 import json
 import math
+import os
 import subprocess
+import sys
 import tarfile
+import tempfile
 from itertools import product
 from pathlib import Path
 
@@ -402,19 +405,45 @@ def write_points(path, graded):
                              g.get("bound_last", "")])
 
 
+def verify_design_revision(inputs, walks, pdk):
+    """Compare the submitted decks with a clean render of one immutable commit."""
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=bench.ROOT,
+                                       text=True).strip()
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / "source"
+        reference = Path(tmp) / "decks"
+        subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout",
+                        bench.ROOT, source], check=True)
+        subprocess.run(["git", "checkout", "--quiet", "--detach", revision], cwd=source,
+                       check=True)
+        # The user's PDK may have been selected by an untracked pdk.local.json.
+        env = os.environ | {f"{pdk.name.upper()}_PDK_PATH": str(pdk.path)}
+        subprocess.run([sys.executable, "-E", "-m", "sim.clock_skew.run", "render", reference],
+                       cwd=source, env=env, check=True)
+        for walk in walks:
+            filename = f"{walk}.spice"
+            expected = (reference / filename).read_bytes()
+            submitted = inputs.get(filename)
+            if submitted != expected:
+                actual = digest(submitted) if submitted is not None else "missing"
+                raise ValueError(f"{filename} does not match design revision {revision}: "
+                                 f"expected {digest(expected)}, got {actual}")
+    return revision
+
+
 def record(out, note):
     walks = bench.walks()
     # Read the decks once. The bytes used to verify reports are the same
     # bytes written to the archive, even if a deck on disk changes later.
     inputs = {path.name: path.read_bytes() for path in
               sorted(out.glob("*.spice")) + sorted(out.glob("*.request.json"))}
+    pdk = find_pdk()
+    revision = verify_design_revision(inputs, walks, pdk)
     reports, corners, errors = load_reports(out, walks, inputs)
     graded = {p: grade_point(walks, corners.get(p, {}), errors.get(p, []))
               for p in product(PROCESSES, TEMPERATURES, RAILS)}
-    commit = subprocess.run(["git", "rev-parse", "--short=7", "HEAD"], cwd=HERE,
-                            check=True, capture_output=True, text=True).stdout.strip()
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    name = f"{stamp}-{commit}"
+    name = f"{stamp}-{revision[:7]}"
     folder = HERE / "records" / name
     folder.mkdir(parents=True)
 
@@ -428,8 +457,8 @@ def record(out, note):
     with gzip.GzipFile(folder / "reports.json.gz", "wb", mtime=0) as handle:
         handle.write(json.dumps(reports).encode())
 
-    pdk = find_pdk()
     provenance = dict(
+        design_revision=revision,
         netlist_sha256={filename: digest(data) for filename, data in inputs.items()},
         pdk_local=pdk.provenance() | {"path": "$PDK_ROOT/$PDK"},
         model_sha256={p.name: digest(p.read_bytes()) for p in sorted(
